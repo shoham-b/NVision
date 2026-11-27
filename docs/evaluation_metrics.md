@@ -97,7 +97,7 @@ The run-averaged error stays near the prior W/√12 while the runs search, then 
   `/api/claims` returns `van_trees_from_start` (ρ per n, `rho_at`, `rho_max` with its bootstrap CI, `violated` when the
   CI's lower end exceeds 1). The detection-restarted ρ is not the tracking test: with the shape known the dip test fires
   after the posterior is already Gaussian.
-* Panel: *Error over the run* (one use case). The Line picker also offers the `article-lab-mirror` family (one
+* Panel: *Error over the run* (This case). The Study picker also offers the `article-lab-mirror` family (one
   generator per lab window, with `Bayesian-SBED-KnownShape`) and the tracking family (one per prior width).
 
 ### 2. Search against the bounds (Fig. search)
@@ -113,7 +113,7 @@ sm-reach). The search ratio ρ_search(n) = bound MSE / measured MSE must stay �
   generator, so it holds for any line shape. SNR = line contrast / σ (the article convention), computed from σ.
 * Also returned: the survival S(n) of |error| > one HWHM, `n_search_eff` = 1/κ_eff from its decay and
   `search_efficiency` = `n_search` / `n_search_eff`, and the detection summary.
-* Panel: *Search against the bounds* (one use case).
+* Panel: *Search against the bounds* (This case).
 
 ### 3. Converge: van Trees restarted at detection (Fig. localize)
 
@@ -124,7 +124,7 @@ After its own detection n_d each run is compared with 1/(J_τ + k I_max), k = n 
 * Code: `nvision/metrics/detection_aligned.py`, `GET /api/detection-aligned`. Also the elimination-model curve with
   J_d = 12/Δd² (`rho_elimination`), the claimed rate q̂ (`claimed_rate`; `claimed_rate_late` is the lab's definition)
   and the far placement. ρ is `rho_van_trees` (`rho_van_trees_at`, `rho_van_trees_max`).
-* Panels: *After detection: ρ against restarted van Trees*, *Posterior negentropy after detection* (one use case).
+* Panels: *After detection: ρ against restarted van Trees*, *Posterior negentropy after detection* (This case).
 
 ### 4. Refine: the information rate q (Fig. strategy_plane)
 
@@ -141,7 +141,7 @@ spreads its measurements over the window and gets q_sweep = I_sweep/I_max = 8π�
   placement offered.
 * Offset histogram: where the measurements after detection fall from the nearest true line centre, in units of the true
   HWHM γ; the information peaks at ±γ/√3.
-* Panels: *Information rate q vs window* (every use case), *Where measurements fall after detection* (one use case).
+* Panels: *Information rate q vs window* (Across cases), *Where measurements fall after detection* (This case).
 
 ### 5. Speedup over the sweep (Eq. speedup)
 
@@ -152,7 +152,7 @@ independent of SNR.
   `speedup_placement`, and `ratio` = T_sweep(τ)/T_SBED(τ) on targets τ = σ₀/gain, σ₀ = W/√12, counted where at least half of
   each locator's runs reached τ (the cost of a target is the first step from which the true error stays ≤ τ, median over
   all runs).
-* Panel: *Speedup over the sweep vs window*: measured R∞ and the cost ratio at the most precise common target, against
+* Panel: *Speedup over the sweep vs window* (Across cases): measured R∞ and the cost ratio at the most precise common target, against
   1.07 q W/Γ with SBED's own q.
 
 ### 6. Calibration: coverage, not end-of-run accuracy
@@ -166,10 +166,10 @@ mostly reflects the target. What is tested is whether σ̂ is honest:
   posterior is Gaussian (`within_k_all` without the gate, `gaussian_share` the share of runs that got there).
 * Coverage by the posterior's own quantiles (PIT, `coverage_pit_final` from the series `pit`): valid before the
   posterior is Gaussian. Runs recorded before the `pit` series show "needs re-run".
-* Panels: *True error vs claimed σ over the run* (one use case), *Coverage at the end of the run vs window*,
-  *Coverage by the posterior's own quantiles (PIT)*.
+* Panels: *True error vs claimed σ over the run* (This case), *Coverage at the end of the run vs window* and
+  *Coverage by the posterior's own quantiles (PIT)* (Across cases).
 
-## Lab claims (Lab page)
+## Lab claims (Data: Lab)
 
 The lab runs are the lab's own MATLAB BayesianESR, not NVision's SBED, and the page labels them so. They go through
 the same record and functions (`lab_detection_aligned.record_from_trace`), with the lab's
@@ -181,8 +181,10 @@ truth (`LAB_REFERENCE`) and detector (`SIGMA_DROP`); only claimed quantities are
 | After detection q̂ and the placement are near 0.4–0.5 in narrow windows and fall to the sweep rate 8πΓ/(27W) above about 25 Γ | `claimed_rate.claimed_rate` (slope of 1/⟨σ̂²⟩ per measurement over the second half of the lags, in units of I_max) and `placement.placement_efficiency_median` | *Information per measurement after detection* |
 | The claimed σ matches the scatter of repeated runs | per window: median claimed σ, across-run std of the final estimates, within 1σ / 2σ (`GET /api/lab-study`) | *Claimed σ vs repeated-run scatter* and its table |
 
-The per-window claimed-σ curves against the elimination model fitted at import (`lab_search_fit`) and the per-run
-replay stay on the page for inspection.
+These panels are on Across cases, with the picked window marked. This case shows one window: its rows of the two tables
+and its claimed-σ curves against the elimination model fitted at import (`lab_search_fit`). Single run replays one run.
+For raw recordings run through SBED, This case is one file's claimed σ over the run and Across cases the z of every file
+against the fit of its held-out sweeps.
 
 ## Rules
 
@@ -211,7 +213,7 @@ replay stay on the page for inspection.
 | Lab | `nvision/metrics/lab_*.py` | `/api/lab-study`, `/api/lab-detection-aligned` |
 | Panels shared by both pages | `static/claim-panels.js` | — |
 | Simulation page | `static/article-view.js` (plots from `static/detection-aligned-view.js`) | — |
-| Lab page | `static/lab-view.js` | — |
+| Data: Lab (pickers, the lab's own runs, recordings) | `static/lab-view.js` | — |
 
 The first view of a use case reads every run from the cache (up to a minute); the server memoises the result until
 `/api/reload`.

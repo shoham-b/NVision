@@ -18,13 +18,17 @@ if (!window.NVISION_ASSET_PREFIX) {
 // pickers), so there is exactly one implementation instead of two independent
 // name-regex parsers that had to be manually kept in sync (see git history --
 // that used to be a real drift hazard, not a hypothetical one).
-window.NVISION_GRID_AXIS_ORDER = ['drive_mode', 'window', 'gaussian_share', 'width', 'contrast', 'saturation', 'sigma_inhom', 'hyperfine'];
+window.NVISION_GRID_AXIS_ORDER = ['drive_mode', 'lab_fwhm', 'lab_window', 'tracking_prior', 'window', 'gaussian_share', 'width', 'contrast', 'saturation', 'sigma_inhom', 'hyperfine'];
 window.NVISION_GRID_AXIS_INFO = {
     // Derived from grid_variant ("cw_drive"/"pulsed_drive"), not a recorded grid_* field.
     drive_mode: { label: 'Drive', short: 'drive', metricsKey: 'grid_drive_mode', scaleToMHz: false },
+    // The lab mirror and tracking studies' own axes (grid_study, added by /api/generator-grid-info).
+    lab_window: { label: 'Window (MHz)', short: 'window MHz', metricsKey: 'grid_lab_window', scaleToMHz: true },
+    lab_fwhm: { label: 'Linewidth (MHz)', short: 'linewidth', metricsKey: 'grid_lab_fwhm', scaleToMHz: true },
+    tracking_prior: { label: 'Prior σ₀ (FWHM)', short: 'prior σ₀', metricsKey: 'grid_tracking_prior_std', scaleToMHz: false },
     // Prior range in effective widths (the width one dip group covers, hyperfine lines included): the SNR x window
     // study grid. Recorded as its inverse, grid_signal_occupancy; rounded so 1 / (1 / 1.6) is one value, not two.
-    window: { label: 'Window size (effective widths)', short: 'window', metricsKey: 'grid_signal_occupancy', scaleToMHz: false, toAxisValue: (occupancy) => Number((1 / occupancy).toPrecision(6)) },
+    window: { label: 'Window (FWHM)', short: 'window', metricsKey: 'grid_signal_occupancy', scaleToMHz: false, toAxisValue: (occupancy) => Number((1 / occupancy).toPrecision(6)) },
     // Gaussian part of the total FWHM at a fixed total FWHM (the SNR x window study); 0 = pure Lorentzian.
     gaussian_share: { label: 'Gaussian share of FWHM', short: 'gauss share', metricsKey: 'grid_gaussian_share', scaleToMHz: false },
     width: { label: 'HWHM (MHz)', short: 'hwhm', metricsKey: 'grid_hwhm', scaleToMHz: true },
@@ -47,6 +51,14 @@ window.NVISION_GRID_AXIS_INFO = {
 //    only changes the physics for locators that also choose the MW amplitude.
 const NVISION_DRIVE_MODES = { cw_drive: 'cw', pulsed_drive: 'pulsed' };
 const NVISION_FAMILY_LABELS = { voigt: 'Lorentzian / Voigt', drive: 'Drive amplitude control (CW / pulsed)' };
+// Studies that record the same grid_* metrics as the window grid but are separate: each is picked by its own axes only.
+const NVISION_STUDIES = {
+    lab_mirror: {
+        label: 'Simulated lab conditions', axes: ['lab_window', 'lab_fwhm'],
+        note: 'Simulated by our code with the lab\'s contrast, linewidths and window sizes. No lab measurements are used; the true answer is known.',
+    },
+    tracking: { label: 'Tracking', axes: ['tracking_prior'] },
+};
 
 window.nvisionGeneratorAxes = function (rawGridInfo) {
     if (!rawGridInfo) return null;
@@ -60,12 +72,18 @@ window.nvisionGeneratorAxes = function (rawGridInfo) {
         gridInfo.grid_drive_mode = NVISION_DRIVE_MODES[variant];
         variant = 'drive';
     }
+    let study = null;
+    if (gridInfo.grid_study != null) {
+        study = NVISION_STUDIES[gridInfo.grid_study];
+        if (!study) throw new Error(`Unknown grid_study "${gridInfo.grid_study}"`);
+        variant = gridInfo.grid_study;
+    }
     const axes = [];
     // The SNR study fixes the contrast and the total FWHM and varies the line shape by its Gaussian share; a run is
     // picked by SNR, window and share, so the contrast, HWHM and sigma_inhom (which only restate the share) are no axes.
     const studyFixed = gridInfo.grid_signal_occupancy != null ? new Set(['width', 'contrast', 'sigma_inhom']) : new Set();
     for (const key of window.NVISION_GRID_AXIS_ORDER) {
-        if (studyFixed.has(key)) continue;
+        if (study ? !study.axes.includes(key) : studyFixed.has(key)) continue;
         const info = window.NVISION_GRID_AXIS_INFO[key];
         const raw = gridInfo[info.metricsKey];
         if (raw == null) continue;
@@ -74,9 +92,15 @@ window.nvisionGeneratorAxes = function (rawGridInfo) {
         axes.push({ key, label: info.label, value });
     }
     if (!axes.length) return null;
+    // The article's three studies are named for what they are (their settings are in the pickers and the note below
+    // them); any other grid keeps its line shape and swept axes in the name. `rank` orders the Study lists.
+    const named = study ? study.label : (variant === 'voigt' && axes.some((a) => a.key === 'window') ? 'Search grid' : null);
+    const order = ['Search grid', NVISION_STUDIES.lab_mirror.label, NVISION_STUDIES.tracking.label];
     return {
         family: `${variant}_${axes.map((a) => a.key).join('_')}`,
-        familyLabel: `${NVISION_FAMILY_LABELS[variant] || variant} (${axes.map((a) => window.NVISION_GRID_AXIS_INFO[a.key].short).join(' × ')})`,
+        familyLabel: named || `${NVISION_FAMILY_LABELS[variant] || variant} (${axes.map((a) => window.NVISION_GRID_AXIS_INFO[a.key].short).join(' × ')})`,
+        rank: named ? order.indexOf(named) : order.length,
+        note: (study && study.note) || null,
         axes,
     };
 };

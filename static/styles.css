@@ -249,18 +249,6 @@ body {
             border-color: #0056b3;
             color: #fff;
         }
-        #scan-noise .noise-btn.is-range-anchor, #scan-generator-facets .noise-btn.is-range-anchor {
-            background: #003d82;
-            border-color: #003d82;
-            color: #fff;
-            outline: 2px solid #fff;
-            outline-offset: -3px;
-        }
-        #scan-noise .noise-btn.is-range-preview, #scan-generator-facets .noise-btn.is-range-preview {
-            background: #6db3f5;
-            border-color: #6db3f5;
-            color: #fff;
-        }
         #scan-noise .noise-btn:focus-visible, #scan-generator-facets .noise-btn:focus-visible {
             outline: 2px solid #0056b3;
             outline-offset: 2px;
@@ -350,8 +338,14 @@ body {
         }
 
         .facet-fixed-note {
+            display: block;
+            margin-top: 0.4em;
             color: #666;
             font-size: 0.9em;
+        }
+
+        .single-value {
+            padding: 0 0.2em;
         }
 
         .facet-select-label {
@@ -1926,10 +1920,17 @@ tbody.ss-case > tr:first-child td::before { content: '▾ '; }
 tbody.ss-case.collapsed > tr:first-child td::before { content: '▸ '; }
 tbody.ss-case.collapsed > tr:not(:first-child) { display: none; }
 
-/* Lab study (real data): an alternative to the signal parameters, so only the Study picker and the lab view remain. */
-#scan-section.lab-mode > *:not(.scan-controls-split):not(#lab-view) { display: none !important; }
-#scan-section.lab-mode .panel-signal > *:not(#scan-generator-family-row) { display: none !important; }
-#scan-section.lab-mode .panel-locator { display: none !important; }
+/* The picked case's row in a claims table (matches the ring on the charts). */
+tr.is-picked-row > td { background: var(--amber-50); }
+
+/* The claims tabs (This case, Across cases) share the signal pickers; the single-run controls and the equation are hidden. */
+#scan-section.claims-mode #panel-locator,
+#scan-section.claims-mode #signal-equation-panel,
+#scan-section.claims-mode #failed-runs-section { display: none !important; }
+
+/* Lab data has its own pickers (#lab-controls), so the simulated selection and its failed runs are hidden. */
+#scan-section.data-lab .scan-controls-split,
+#scan-section.data-lab #failed-runs-section { display: none; }
 body.lab-mode .last-run, body.lab-mode .header-actions, body.lab-mode .tab-bar { display: none !important; }
 
 /* ── Design-system tokens and components used by the article views (docs/design_system/tokens.css,

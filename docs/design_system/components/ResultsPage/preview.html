@@ -69,14 +69,12 @@ body{margin:2em}
     </div>
   </div>
 
-  <!-- 3b. Which view -->
-  <div class="control-row" style="margin-top:1em"><span class="control-label" id="scan-view-label">View:</span>
+  <!-- 3b. Which view (in the live page it sits above the pickers, which all three tabs share) -->
+  <div class="control-row" style="margin-top:1em"><span class="control-label" id="scan-view-label">Show:</span>
     <div class="segmented-control" role="radiogroup" aria-labelledby="scan-view-label">
-      <button type="button" role="radio" aria-checked="true" class="is-active" tabindex="0">Run</button>
-      <button type="button" role="radio" aria-checked="false" tabindex="-1">Speed</button>
-      <button type="button" role="radio" aria-checked="false" tabindex="-1">Accuracy</button>
-      <button type="button" role="radio" aria-checked="false" tabindex="-1">Stages</button>
-      <button type="button" role="radio" aria-checked="false" tabindex="-1">Pooled</button>
+      <button type="button" role="radio" aria-checked="true" class="is-active" tabindex="0">Single run</button>
+      <button type="button" role="radio" aria-checked="false" tabindex="-1">This case</button>
+      <button type="button" role="radio" aria-checked="false" tabindex="-1">Across cases</button>
     </div>
   </div>
 

@@ -7,6 +7,7 @@ from nvision.cache import CacheBridge
 from nvision.cli.api_server import build_app
 from nvision.sim.combinations import PLAIN_SWEEP_STRATEGIES
 from nvision.sim.defaults import NVISION_SIMPLESWEEP_MAX_STEPS
+from nvision.sim.presets import lab_mirror_generator_name, tracking_generator_name, window_grid_study_fields
 
 _MAIN_RESULT_ROW = {
     "generator": "NVCenter-lorentzian",
@@ -385,3 +386,30 @@ def test_sweep_spacings_lists_the_studied_sweep_strategies(tmp_path):
     names = client.get("/api/sweep-spacings").json()
     assert names == list(PLAIN_SWEEP_STRATEGIES)
     assert names == ["SimpleSweep-optimal-x0.5", "SimpleSweep-optimal", "SimpleSweep-optimal-x2"]
+
+
+def test_window_grid_study_fields_tell_the_lab_mirror_and_tracking_apart():
+    """The lab mirror and tracking record the search grid's grid_* metrics, so /api/generator-grid-info tags them."""
+    fields = window_grid_study_fields()
+
+    assert fields[lab_mirror_generator_name(10e6, 1.82e6)] == {
+        "grid_study": "lab_mirror",
+        "grid_lab_window": 10e6,
+        "grid_lab_fwhm": 1.82e6,
+    }
+    assert fields[tracking_generator_name(0.5)] == {"grid_study": "tracking", "grid_tracking_prior_std": 0.5}
+    assert "NVCenter-voigt-span20-gs0-hfunresolved" not in fields
+
+
+def test_lab_study_folders_and_run_index(tmp_path):
+    """/api/lab-study-folders names each lab's folder relative to the served directory; a study without run files has
+    an empty run index, and an unknown study is a 404."""
+    cache_dir, run_dir = _build_client(tmp_path)
+    stats = run_dir / "labs" / "demo"
+    stats.mkdir(parents=True)
+    (stats / "window40MHz_statistics_perRun.csv").write_text("runNumber\n1\n")
+    client = TestClient(build_app(cache_dir, run_dir, lab_dirs=[run_dir / "labs"]))
+
+    assert client.get("/api/lab-study-folders").json() == {"demo": "labs/demo"}
+    assert client.get("/api/lab-run-index", params={"name": "demo"}).json() == []
+    assert client.get("/api/lab-run-index", params={"name": "other"}).status_code == 404

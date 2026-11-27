@@ -118,7 +118,6 @@ This system is written for agents that build or extend NVision UI. The UI is pla
   - `slate-300` N/A text
   - `red-500` row text
   - `status-partial-ink`
-  - white on `primary-soft`
   - the `border-control` outline (1.61:1)
 
   Don't use any of these for new essential text.
