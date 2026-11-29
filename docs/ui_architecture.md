@@ -33,7 +33,7 @@ The UI shows the article's quantities under shorter labels; the full table is in
 | `article-view.js` | ~650 | Simulation page: one panel per article claim (`window.NVArticleView.render`) |
 | `claim-panels.js` | ~130 | Panels shared by the Simulation and Lab pages (`window.NVClaimPanels`), fed by a per-source adapter |
 | `detection-aligned-view.js` | ~140 | Plots of runs aligned at their own detection (ρ, negentropy, lab rates), used by both pages |
-| `lab-view.js` | ~600 | Lab page: search cost, rates after detection, calibration; per-run replay |
+| `lab-view.js` | ~600 | Lab data (`window.NVLab`): study and run pickers; the lab's own runs (claims, run replay) and the recordings table |
 | `reload.js` | ~95 | Recalculate button, `r` keyboard shortcut, `init()` entry point that awaits bootstrap then calls `main()` |
 
 ## Script load order
@@ -147,16 +147,37 @@ Key sections inside `main()` (in order of appearance):
 5. **Scan plot rendering** — `renderPlotFromJson` (calls `ensurePlotly` + `_fetchJson`); measurement distribution legend sync
 6. **Comparison cards** — head-to-head scan comparison; trace building for sampled-measurement plot
 7. **Bayesian rendering** — posterior heatmap, convergence, metrics, Fisher, covariance ellipses, jitter
-8. **Views** — the `#scan-view-mode` control has two modes, switched by `showScanViewPanels`:
-   * **Run** (`single`) — one repeat: the scan plot, the Bayesian tabs and, at the bottom, **Failed runs**
-     (`renderFailedRunsTab`, `#failed-runs-section`) for the selected study and noise.
-   * **Simulation** (`article`) — `#article-view`, drawn by `static/article-view.js` with its own Line / Window / SNR
-     pickers (default: the `article` run group, `NVCenter-voigt-span<W>-gs0-hfunresolved`, Bayesian-SBED vs
-     SimpleSweep-optimal). One panel per claim of the article, grouped by regime; the data come from `/api/claims`,
-     `/api/search-bounds`, `/api/detection-aligned` and `/api/refine-rates`, fetched through one queue (the selected use
-     case first) and kept for the session. What each panel tests is in `docs/evaluation_metrics.md`. Old URL hashes
-     (`view=stages`, `scaling`, `sanity`, `locators`, `accuracy`, `failed-runs`) open it.
-   * **Lab** is not a mode: picking a lab as the Study shows `#lab-view` (`renderLabStudy` in `static/lab-view.js`).
+8. **Views** — the `#scan-view-mode` control ("Show:") has three tabs, switched by `showScanViewPanels`. They share
+   one set of signal pickers (Study, parameters, SNR), so a selection is made once. A *case* is one set of signal
+   settings across its repeated runs.
+   * **Single run** (`single`) — one repeat: the scan plot, the Bayesian tabs and, at the bottom, **Failed runs**
+     (`renderFailedRunsTab`, `#failed-runs-section`) for the selected study and noise. Every picker is single-select.
+   * **This case** (`case`) and **Across cases** (`across`) — `#article-view`, drawn by `static/article-view.js`
+     (`NVArticleView.render(root, [generator, noise], scope)`) with the claim panels grouped by regime. This case holds
+     the panels of the picked use case. Across cases holds those over every window (or tracking prior) and SNR of the
+     picked study, with its other parameters (such as Linewidth) fixed to the picked ones, and rings the picked use
+     case. A signal outside the three claim studies shows a notice. Only the shown tab fetches: `/api/claims`,
+     `/api/search-bounds`, `/api/detection-aligned` and `/api/refine-rates`, through one queue, kept for the session.
+     What each panel tests is in `docs/evaluation_metrics.md`. Old URL hashes (`view=article`, `stages`, `scaling`,
+     `sanity`, `locators`, `accuracy`, `failed-runs`) open Across cases.
+   * **Data: Simulated / Lab** (`#scan-data-mode`, above "Show:") picks the source; all three tabs work with both.
+     Everything above describes Simulated. With Lab, `window.NVLab` (`static/lab-view.js`) draws `#lab-controls`
+     (Study, what the data is, its source folder, the run pickers); the selection is remembered apart from the
+     simulated one. Two kinds of study:
+     * **Lab's own Bayesian runs** (`/api/lab-studies`), a case being a drive_freq window: Single run = Window and Run
+       (`/api/lab-run-index`), the run replay and the run's claimed σ; This case = that window's claimed σ curves and
+       table rows (`renderLabCase`); Across cases = every window, the picked one ringed (`renderLabAcross`).
+     * **Recordings through SBED** (one study per folder of `MATLAB:<source>/<folder>/<file>` generators), a case
+       being a file: Single run = File and All / Even sweeps, drawn by the simulated Single run panels (shown also when
+       the run did not converge, with the reason); This case = the file's claimed σ over the run (`renderLabFileSigma`);
+       Across cases = z per file and the folder's held-out comparison table, the picked file marked
+       (`renderLabSweeps`).
+
+     The URL hash carries `data=lab` and `lab=<study key>`. With no lab data, Lab says how to add or sync it.
+
+   The studies **Search grid**, **Lab mirror (simulated)** and **Tracking** record the same `grid_*` metrics;
+   `/api/generator-grid-info` adds `grid_study` and the last two studies' own axes
+   (`window_grid_study_fields` in `nvision/sim/presets.py`).
 
 9. **Narrowed bounds panel** — reads `layout.meta.narrowed_param_bounds` from the scan figure
 10. **Tabs setup** — top-level tab bar (just "Scan measurements")

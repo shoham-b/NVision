@@ -283,10 +283,10 @@ def matlab(
     ``.mat`` file below SOURCE is handled by what it holds:
 
     - the lab's Bayesian ESR runs (``myStruct.BayesianESR``): one lab study per folder (calibration,
-      steps to convergence), listed under "Lab: ..." in the UI's Study dropdown;
+      steps to convergence), listed in the UI under Data: Lab;
     - raw ESR sweeps (``myStruct.ESR``): run through SBED twice -- on all the data (noise ``real``) and on the even
       sweeps only, checked against a fit of the odd ones (noise ``real-holdout``, see
-      :mod:`nvision.metrics.lab_reference`) -- listed under "Lab: raw sweeps (SBED)" and "MATLAB (real data)".
+      :mod:`nvision.metrics.lab_reference`) -- listed in the UI under Data: Lab, "Recordings through SBED".
     """
     from nvision.tools.lab_sources import add_source, load_sources
 
@@ -747,7 +747,7 @@ def _matlab_run_one(
             noise_name=noise_name,
             extra_metrics={"shot_reuse": shot_reuse, **holdout_cols, **fit_gap},
         )
-        typer.echo(f"\nIn `nv serve`: Study 'MATLAB (real data)', generator '{gen_name}', noise '{noise_name}'.")
+        typer.echo(f"\nIn `nv serve`: Data: Lab, recordings (generator '{gen_name}', noise '{noise_name}').")
 
     return _MatlabRunSummary(
         file_name=run_name,

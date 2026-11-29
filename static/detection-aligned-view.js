@@ -83,12 +83,12 @@ function daPlotNegentropy(div, locs, colorOf, threshold) {
 // The information rate a sweep over W gets per measurement, in units of I_max (Eq. sweep-info): 8πΓ / (27 W).
 const daSweepQ = (fwhm, window) => (8 * Math.PI * fwhm) / (27 * window);
 
-function daLabTable(wins) {
+function daLabTable(wins, selectedWindow = null) {
     const rows = wins.map((w) => {
         const p = w.placement || {};
         const last = w.lags ? String(w.lags[w.lags.length - 1]) : null;
         const tail = (obj) => (obj && last != null ? obj[last] ?? Object.values(obj).at(-1) : null);
-        return `<tr>
+        return `<tr${w.window_mhz === selectedWindow ? ' class="is-picked-row"' : ''}>
             <td style="padding:3px 10px; font-weight:600; text-align:left;">${w.window_mhz}</td>
             <td style="${daCell}">${w.n_detected}/${w.n_runs}</td>
             <td style="${daCell}">${daFmt(w.model_fwhm_mhz, 3)}</td>

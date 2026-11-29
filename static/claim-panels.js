@@ -27,7 +27,19 @@
     // Eq. sweep-info: the information rate of a sweep over the window, in units of I_max.
     const sweepRate = (wOverGamma) => Math.min(1, (8 * Math.PI) / (27 * wOverGamma));
 
-    // Search cost against Eq. search-cost. series: [{name, color, points: [{x: W/Γ, median, q25, q75, snr, label}]}].
+    // Open ring around the points of the picked case. points: [{x, y}].
+    const ringTrace = (points) => ({
+        x: points.map((q) => q.x), y: points.map((q) => q.y), mode: 'markers', name: 'your selection', hoverinfo: 'skip',
+        marker: { symbol: 'circle-open', size: 19, color: token('slate-700'), line: { width: 2.5 } },
+    });
+    // The ring trace (or nothing) for the points a series marked `selected`; each key in `keys` is one plotted y.
+    const ringOf = (series, xKey, keys) => {
+        const p = series.flatMap((s) => s.points.filter((q) => q.selected).flatMap((q) => keys.map((k) => ({ x: q[xKey], y: q[k] }))))
+            .filter((q) => q.x != null && q.y != null && q.y > 0);
+        return p.length ? [ringTrace(p)] : [];
+    };
+
+    // Search cost against Eq. search-cost. series: [{name, color, points: [{x: W/Γ, median, q25, q75, snr, label, selected}]}].
     function searchCostPanel(div, series) {
         const traces = [];
         const xs = [];
@@ -49,7 +61,7 @@
             });
         }
         if (!traces.length) { div.innerHTML = '<p class="empty-state">No run detected the dip.</p>'; return []; }
-        draw(div, traces, layout('window W / Γ', 'measurements to detection'));
+        draw(div, [...traces, ...ringOf(series, 'x', ['median'])], layout('window W / Γ', 'measurements to detection'));
         return series.flatMap((s) => s.points.filter((q) => q.median != null && q.snr).map((q) => q.median / searchCost(q.x, q.snr)));
     }
 
@@ -76,7 +88,7 @@
         traces.push({ x: grid, y: grid.map(sweepRate), ...theory('sweep 8πΓ/(27W)') });
         const lay = layout('window W / Γ', 'information per measurement / I_max');
         lay.shapes = [hline(1)];
-        draw(div, traces, lay);
+        draw(div, [...traces, ...ringOf(series, 'x', ['claimedRate', 'placement'])], lay);
     }
 
     // Claimed σ against the observed spread. series: [{name, color, points: [{claimed, spread, label}]}]. The spread is
@@ -97,9 +109,9 @@
         const lay = layout('claimed σ at the end of the run', spreadTitle);
         lay.xaxis.range = [Math.log10(lo), Math.log10(hi)];
         lay.yaxis.range = [Math.log10(lo), Math.log10(hi)];
-        draw(div, traces, lay);
+        draw(div, [...traces, ...ringOf(series, 'claimed', ['spread'])], lay);
         return series.flatMap((s) => s.points.filter((q) => q.claimed > 0 && q.spread > 0).map((q) => q.spread / q.claimed));
     }
 
-    window.NVClaimPanels = { searchCostPanel, ratesPanel, calibrationPanel, searchCost, sweepRate };
+    window.NVClaimPanels = { searchCostPanel, ratesPanel, calibrationPanel, ringTrace, searchCost, sweepRate };
 })();

@@ -490,6 +490,23 @@ def tracking_generators() -> list[tuple[str, object]]:
     ]
 
 
+def window_grid_study_fields() -> dict[str, dict[str, object]]:
+    """``{generator name: grid_* fields}`` naming the study of the window-grid signals outside the search grid.
+
+    The lab mirror and tracking signals record the same ``grid_*`` metrics as the search grid, so the results UI
+    cannot tell them apart from the cache alone. Keys: ``grid_study`` ("lab_mirror" or "tracking") and that study's
+    own axes: ``grid_lab_window`` and ``grid_lab_fwhm`` (Hz), or ``grid_tracking_prior_std`` (in FWHM).
+    """
+    fields: dict[str, dict[str, object]] = {
+        lab_mirror_generator_name(w, g): {"grid_study": "lab_mirror", "grid_lab_window": w, "grid_lab_fwhm": g}
+        for g in LAB_MIRROR_FWHMS_PHYS
+        for w in LAB_MIRROR_WINDOWS_PHYS
+    }
+    for s in TRACKING_PRIOR_STD_FWHMS:
+        fields[tracking_generator_name(s)] = {"grid_study": "tracking", "grid_tracking_prior_std": s}
+    return fields
+
+
 def saturation_voigt_param_grid_generators() -> list[tuple[str, object]]:
     """Full contrast x sigma_inhom grid of named saturation-Voigt generators.
 

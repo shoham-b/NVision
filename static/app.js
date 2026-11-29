@@ -14,7 +14,7 @@ function getHashParams() {
 
 function writeHashState(state) {
     const params = new URLSearchParams();
-    ['generator', 'noise', 'strategy', 'repeat', 'view', 'bayesTab'].forEach((key) => {
+    ['generator', 'noise', 'strategy', 'repeat', 'view', 'bayesTab', 'data', 'lab'].forEach((key) => {
         if (state[key]) params.set(key, state[key]);
     });
     const next = params.toString();
@@ -2310,6 +2310,8 @@ function main() {
             strategy: controlValue(scanStrategy) || null,
             repeat: controlValue(scanRepeat) || null,
             view: viewBtn ? viewBtn.dataset.value : null,
+            data: dataMode === 'lab' ? 'lab' : null,
+            lab: dataMode === 'lab' ? (window.NVLab.current() || null) : null,
             bayesTab: bayesBtn ? bayesBtn.dataset.tab : null,
         });
     }
@@ -2539,7 +2541,7 @@ function main() {
                 continue;
             }
             if (!families.has(parsed.family)) {
-                families.set(parsed.family, { label: parsed.familyLabel, axes: parsed.axes.map((a) => a.key), members: [] });
+                families.set(parsed.family, { label: parsed.familyLabel, rank: parsed.rank, note: parsed.note, axes: parsed.axes.map((a) => a.key), members: [] });
             }
             families.get(parsed.family).members.push({ name, axisValues: parsed.axes });
         }
@@ -2565,21 +2567,14 @@ function main() {
         return String(a).localeCompare(String(b));
     }
 
-    // Per-family, per-axis selected values (as axisDisplayValue strings), keyed by
-    // family key so a multi-selection survives the full facet re-render that
-    // every axis change triggers (via scanGenerator's 'controlchange' -->
+    // Per-family, per-axis selected value (as axisDisplayValue strings), keyed by family key so a selection survives
+    // the full facet re-render that every axis change triggers (via scanGenerator's 'controlchange' -->
     // updateAllScanControls --> updateScanSignalControls --> this function again).
-    // Without this store, that re-render would reseed each axis from the single
-    // primary generator and silently collapse any multi-selection back to one.
     const facetSelectionStore = new Map();
 
-    // Render one multi-select button group per axis for the given family (same
-    // click/range UX as the noise selector), wired so that any axis's selection
-    // recomputes the set of matching generator names. The primary (first) match
-    // is pushed into the existing #scan-generator control (dataset.value +
-    // 'controlchange') so single-generator consumers of controlValue(scanGenerator)
-    // keep working unchanged; the full match set is exposed via
-    // getSelectedScanGenerators() for consumers that compare across values.
+    // Render one button group per axis for the given family. The generator the axes' selection matches is pushed into
+    // the existing #scan-generator control (dataset.value + 'controlchange'), so consumers of
+    // controlValue(scanGenerator) need no change.
     function renderGeneratorFacetSelects(familyGroup, previousGeneratorName, familyKey) {
         const axisMeta = familyGroup.members[0].axisValues.map((a) => ({ key: a.key, label: a.label }));
         if (!facetSelectionStore.has(familyKey)) facetSelectionStore.set(familyKey, {});
@@ -2617,6 +2612,8 @@ function main() {
         // No fallback: a selection no generator matches is an empty selection (flag + reason), never another generator.
         function applySelection(options = {}) {
             const matches = computeMatches();
+            emptyNote.textContent = matches.length ? '' : `No runs for this combination. ${emptyReason()}`;
+            emptyNote.hidden = matches.length > 0;
             scanGeneratorFacets.dataset.selectedGenerators = JSON.stringify(matches.map((m) => m.name));
             if (!matches.length) {
                 scanGeneratorFacets.dataset.selectionEmpty = emptyReason();
@@ -2627,6 +2624,8 @@ function main() {
         }
 
         scanGeneratorFacets.innerHTML = '';
+        const emptyNote = document.createElement('p');
+        emptyNote.className = 'notice-amber';
         // An axis with one value in the family has nothing to choose (the SNR study fixes the linewidth and the
         // contrast): it is listed as fixed instead of offering a one-button picker. When no axis varies, all stay.
         const valuesOf = (meta) =>
@@ -2635,7 +2634,9 @@ function main() {
         const fixedNotes = [];
         for (const meta of axisMeta) {
             if (derivedKeys.has(meta.key)) {
-                fixedNotes.push(`${meta.label} set by the window`);
+                // With one value of it in the family, the value itself is shown.
+                const values = valuesOf(meta);
+                fixedNotes.push(values.length === 1 ? `${meta.label} ${axisDisplayValue(values[0])}` : `${meta.label} set by the window`);
                 continue;
             }
             if (anyVaries && valuesOf(meta).length === 1) {
@@ -2662,7 +2663,7 @@ function main() {
 
             const btnGroup = document.createElement('span');
             btnGroup.setAttribute('aria-label', meta.label);
-            renderMultiSelectButtonControl(btnGroup, values, seed, axisValueCompare);
+            renderButtonControl(btnGroup, values, seed, axisValueCompare);
             store[meta.key] = new Set(JSON.parse(btnGroup.dataset.selectedValues || '[]'));
 
             btnGroup.addEventListener('controlchange', () => {
@@ -2679,7 +2680,6 @@ function main() {
                 const nextGen = controlValue(scanGenerator);
                 if (!isGeneratorRangeMode() && nextGen && window.nvisionNeedsWiderLoad && window.nvisionNeedsWiderLoad(nextGen)) {
                     refreshScanNoiseControlForSelectedGenerators();
-                    updateNoiseViewMode();
                     updateScanStrategyControl();
                     updateScanRepeatControl();
                     syncHashFromState();
@@ -2689,7 +2689,6 @@ function main() {
                 lastComparePairIds = { a: null, b: null };
                 lastSummaryKey = null;
                 refreshScanNoiseControlForSelectedGenerators();
-                updateNoiseViewMode();
                 updateScanStrategyControl();
                 updateScanRepeatControl();
                 findAndDisplayPlot();
@@ -2699,12 +2698,15 @@ function main() {
             wrapper.appendChild(label);
             scanGeneratorFacets.appendChild(wrapper);
         }
-        if (fixedNotes.length) {
+        const noteText = [familyGroup.note, fixedNotes.length ? `fixed: ${fixedNotes.join(' · ')}` : null].filter(Boolean).join(' ');
+        if (noteText) {
             const note = document.createElement('span');
             note.className = 'facet-fixed-note';
-            note.textContent = `fixed: ${fixedNotes.join(' · ')}`;
+            note.textContent = noteText;
             scanGeneratorFacets.appendChild(note);
         }
+
+        scanGeneratorFacets.appendChild(emptyNote);
 
         // Initial render: set state without dispatching 'controlchange' (mirrors
         // renderSegmentedControl's own silent initial setControlValue) -- avoids a
@@ -2760,10 +2762,7 @@ function main() {
         selectRepeatByIndex(targetIndex);
     }
 
-    // ── Noise range-select control ────────────────────────────────────────────
-    // Click 1: sets the anchor (single selection, darker highlight).
-    // Click 2 on a different button: selects the full range from anchor to here.
-    // Hovering while an anchor is set previews the range.
+    // ── Pill-button control (noise and generator facets) ──
 
     function _getNoiseSelectedSet(control) {
         try { return new Set(JSON.parse(control.dataset.selectedValues || '[]')); }
@@ -2796,7 +2795,7 @@ function main() {
 
     // The noise buttons: one per SNR for the SNR studies (`SNR(x)` names), ascending, the name as the tooltip; an
     // older `Gauss(sigma)` name keeps its sigma order unless the selected signals share a contrast (then SNR order).
-    function renderMultiSelectNoiseControl(control, items, previousValues) {
+    function renderNoiseControl(control, items, previousValues) {
         const snrOf = (name) => {
             const m = name.match(/^SNR\(([\d.e+-]+)\)/);
             return m ? parseFloat(m[1]) : null;
@@ -2817,102 +2816,47 @@ function main() {
             if (sb != null || nb != null) return 1;
             return a.localeCompare(b);
         };
-        const label = (name) => window.nvisionNoiseSnrLabel(name, contrast) || name;
-        return renderMultiSelectButtonControl(control, items, previousValues, bySigma, label);
+        // All SNR runs: the row is labelled "SNR:" and the buttons carry the number.
+        const allSnr = items.filter(Boolean).every((name) => snrOf(String(name)) != null);
+        document.getElementById('scan-noise-label').textContent = allSnr ? 'SNR:' : 'Noise:';
+        const label = (name) => (allSnr ? String(snrOf(name)) : window.nvisionNoiseSnrLabel(name, contrast) || name);
+        return renderButtonControl(control, items, previousValues, bySigma, label);
     }
 
-    // Generic multi-select button group. Plain click (or keyboard Enter/Space)
-    // selects a single item, replacing the prior selection. Press-and-drag from
-    // one button to another selects the contiguous range between them, previewed
-    // live as the drag crosses buttons. `sortFn` orders the buttons left-to-right;
-    // pass a numeric comparator when items are numeric strings so range-select is
-    // contiguous in value order. `labelFn(item)` (optional) gives the button text; the item itself stays the
-    // value and the tooltip.
-    function renderMultiSelectButtonControl(control, items, previousValues, sortFn, labelFn = null) {
+    // Single-select button group. `sortFn` orders the buttons left-to-right. `labelFn(item)` (optional) gives the
+    // button text; the item itself stays the value and the tooltip. The selection is read from
+    // dataset.selectedValues (a one-element list).
+    function renderButtonControl(control, items, previousValues, sortFn, labelFn = null) {
         const prev = Array.isArray(previousValues) ? previousValues : (previousValues ? [previousValues] : []);
         const uniqueItems = [...new Set(items.filter(Boolean).map(String))].sort(sortFn);
 
         control.innerHTML = '';
-        control.setAttribute('role', 'group');
-        control._dragAnchor = null;
-        control._dragCurrent = null;
-        control._dragMoved = false;
-        control._justDragged = false;
+        control.setAttribute('role', 'radiogroup');
 
-        const commitDrag = () => {
-            if (!control._dragAnchor) return;
-            const allBtns = [...control.querySelectorAll('button')];
-            allBtns.forEach(b => b.classList.remove('is-range-preview', 'is-range-anchor'));
-            if (control._dragMoved) {
-                const ai = allBtns.findIndex(b => b.dataset.value === control._dragAnchor);
-                const bi = allBtns.findIndex(b => b.dataset.value === control._dragCurrent);
-                const lo = Math.min(ai, bi), hi = Math.max(ai, bi);
-                const range = allBtns.slice(lo, hi + 1).map(b => b.dataset.value);
-                control._justDragged = true;
-                _setNoiseSelected(control, range);
-            }
-            control._dragAnchor = null;
-            control._dragCurrent = null;
-            control._dragMoved = false;
-        };
-
-        // Bound once per control element (survives re-renders that only replace
-        // the buttons), so a drag released outside any button still commits.
-        if (!control._dragCommitBound) {
-            control._dragCommitBound = true;
-            document.addEventListener('mouseup', commitDrag);
+        // One value is nothing to choose: shown as text.
+        if (uniqueItems.length === 1) {
+            const only = document.createElement('span');
+            only.className = 'single-value';
+            only.textContent = labelFn ? labelFn(uniqueItems[0]) : uniqueItems[0];
+            control.appendChild(only);
         }
 
-        for (const item of uniqueItems) {
+        for (const item of uniqueItems.length > 1 ? uniqueItems : []) {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.dataset.value = item;
-            btn.setAttribute('role', 'checkbox');
+            btn.setAttribute('role', 'radio');
             btn.setAttribute('aria-checked', 'false');
             btn.tabIndex = 0;
             btn.textContent = labelFn ? labelFn(item) : item;
             if (labelFn) btn.title = item;
             btn.className = 'noise-btn';
-
-            btn.addEventListener('mousedown', (e) => {
-                e.preventDefault(); // avoid text-selection while dragging
-                control._dragAnchor = item;
-                control._dragCurrent = item;
-                control._dragMoved = false;
-                btn.classList.add('is-range-anchor');
-            });
-
-            btn.addEventListener('mouseenter', () => {
-                if (!control._dragAnchor) return;
-                control._dragCurrent = item;
-                control._dragMoved = item !== control._dragAnchor;
-                const allBtns = [...control.querySelectorAll('button')];
-                const ai = allBtns.findIndex(b => b.dataset.value === control._dragAnchor);
-                const bi = allBtns.findIndex(b => b.dataset.value === item);
-                const lo = Math.min(ai, bi), hi = Math.max(ai, bi);
-                allBtns.forEach((b, i) =>
-                    b.classList.toggle('is-range-preview', i >= lo && i <= hi && !b.classList.contains('is-range-anchor'))
-                );
-            });
-
-            btn.addEventListener('click', () => {
-                // A completed drag already committed via the document mouseup
-                // handler above; this plain click (mouse, or keyboard Enter/Space
-                // which never fires mousedown/mouseenter) selects one item.
-                if (control._justDragged) {
-                    control._justDragged = false;
-                    return;
-                }
-                const allBtns = [...control.querySelectorAll('button')];
-                allBtns.forEach(b => b.classList.remove('is-range-preview', 'is-range-anchor'));
-                _setNoiseSelected(control, [item]);
-            });
-
+            btn.addEventListener('click', () => _setNoiseSelected(control, [item]));
             control.appendChild(btn);
         }
 
-        // Restore previous selection; keep valid items; fallback to first
-        let nextValues = prev.filter(v => uniqueItems.includes(v));
+        // Restore previous selection; keep a valid item; fallback to first
+        let nextValues = prev.filter(v => uniqueItems.includes(v)).slice(0, 1);
         if (nextValues.length === 0 && uniqueItems.length > 0) nextValues = [uniqueItems[0]];
         _setNoiseSelected(control, nextValues, { silent: true });
         return nextValues;
@@ -2933,7 +2877,7 @@ function main() {
     }
 
     // getSelectedScanGenerators: the full set of generators matched by the
-    // Width/Contrast (or other parameter-grid axis) multi-select buttons.
+    // axis buttons.
     // Falls back to the single #scan-generator value for plain/ungrouped
     // generators, where there is no facet control.
     function getSelectedScanGenerators() {
@@ -2964,20 +2908,6 @@ function main() {
         return gens.length > 1 ? gens : (gens[0] || '');
     }
 
-    function updateNoiseViewMode() {
-        const range = isNoiseRangeMode() || isGeneratorRangeMode();
-        const singleBtn = document.getElementById('scan-view-single-btn');
-        if (singleBtn) singleBtn.style.display = range ? 'none' : '';
-
-        if (range) {
-            const activeBtn = document.querySelector('#scan-view-mode button.is-active');
-            if (activeBtn && activeBtn.dataset.value === 'single') {
-                const articleBtn = document.querySelector('#scan-view-mode button[data-value="article"]');
-                if (articleBtn) articleBtn.click();
-            }
-        }
-    }
-
     /** Left column: generator, noise (signal / experiment path).
      *
      * Parameter-grid studies (see sim/presets.py's saturation_voigt_param_grid_generators
@@ -2993,23 +2923,14 @@ function main() {
     // value must win over the family re-derived from the (not-yet-updated) previously
     // selected generator -- otherwise this same function's own re-render, triggered by
     // its onchange handler, would immediately revert the dropdown to the old family.
-    // Lab study (real data) is a "Study" of its own, an alternative to the signal parameters, not a view of them.
-    const LAB_KEY_PREFIX = '__lab__:';
-    let labModeActive = false;
-    let lastLabKey = null;   // the selected lab's family key while a lab Study is active
-    function setLabMode(familyKey) {
-        const on = familyKey.startsWith(LAB_KEY_PREFIX);
-        labModeActive = on;
-        document.getElementById('scan-section').classList.toggle('lab-mode', on);
-        document.body.classList.toggle('lab-mode', on);
-        const labView = document.getElementById('lab-view');
-        labView.style.display = on ? 'block' : 'none';
-        if (on) renderLabStudy(labView, familyKey.slice(LAB_KEY_PREFIX.length));
-    }
+    // "sim" or "lab" (the Data switch). Lab data has its own study and run pickers (static/lab-view.js); a lab
+    // recording run through SBED is drawn by the Single run view below.
+    let dataMode = getHashParams().get('data') === 'lab' ? 'lab' : 'sim';
+    const SIM_SELECTION_KEY = 'nvisionSimSelection';   // the simulated [generator, noise] while on lab data
 
     function updateScanSignalControls(forcedFamilyKey = null) {
-        if (forcedFamilyKey !== null) labModeActive = forcedFamilyKey.startsWith(LAB_KEY_PREFIX);
-        if (forcedFamilyKey !== null) lastLabKey = labModeActive ? forcedFamilyKey : null;
+        // The pickers below are the simulated ones: on lab data they are hidden and the selection is the lab's.
+        if (dataMode === 'lab') return;
         // window.NVISION_ALL_GENERATORS (set by bootstrap.js from the cheap /api/combos
         // index) covers every generator in the cache, even ones whose data isn't loaded
         // into `plots` yet — bootstrap.js only fetches the initially-selected generator's
@@ -3019,23 +2940,23 @@ function main() {
         const scanGeneratorItems = Array.isArray(window.NVISION_ALL_GENERATORS) && window.NVISION_ALL_GENERATORS.length
             ? window.NVISION_ALL_GENERATORS
             : [...new Set(scanPlots.map((p) => p.generator))].sort();
-        const { families, ungrouped, matlab } = groupGeneratorsByFamily(scanGeneratorItems);
-        const familyKeys = [...families.keys()];
+        // MATLAB generators are lab recordings, picked under Data: Lab.
+        const { families, ungrouped } = groupGeneratorsByFamily(scanGeneratorItems);
+        const familyKeys = [...families.keys()].sort((a, b) => families.get(a).rank - families.get(b).rank);
         const previousGenerator = controlValue(scanGenerator);
 
         let selectedScanGenerator;
 
-        if (familyKeys.length === 0 && matlab.length === 0) {
-            // No parseable grid families and no MATLAB generators: original flat list.
+        if (familyKeys.length === 0) {
+            // No parseable grid families: original flat list.
             scanGeneratorFlatRow.style.display = '';
             scanGeneratorFamilyRow.style.display = 'none';
             scanGeneratorFacetsRow.style.display = 'none';
             scanGeneratorFacets.dataset.selectedGenerators = '[]'; delete scanGeneratorFacets.dataset.selectionEmpty;
-            selectedScanGenerator = renderSegmentedControl(scanGenerator, scanGeneratorItems, previousGenerator);
+            selectedScanGenerator = renderSegmentedControl(scanGenerator, ungrouped, previousGenerator);
         } else {
             const familyOptions = [
                 ...familyKeys.map((key) => ({ key, label: families.get(key).label, group: 'Simulated runs' })),
-                ...(window.NVISION_LABS || []).map((n) => ({ key: LAB_KEY_PREFIX + n, label: n, group: 'Lab data' })),
                 ...(ungrouped.length > 0 ? [{ key: '__ungrouped__', label: 'Default (ungrouped)', group: 'Simulated runs' }] : []),
             ];
             const needsFamilyPicker = familyOptions.length > 1;
@@ -3048,11 +2969,9 @@ function main() {
                 const prevParsed = parseGeneratorFacets(previousGenerator);
                 const prevFamilyKey = prevParsed
                     ? prevParsed.family
-                    : isMatlabGenerator(previousGenerator)
-                        ? '__matlab__'
-                        : (ungrouped.includes(previousGenerator) ? '__ungrouped__' : null);
+                    : (ungrouped.includes(previousGenerator) ? '__ungrouped__' : null);
                 scanGeneratorFamily.innerHTML = '';
-                // Simulated runs, real-data runs and lab data are different things: one <optgroup> each.
+                // One <optgroup> per kind of study.
                 const optgroups = new Map();
                 for (const opt of familyOptions) {
                     const option = document.createElement('option');
@@ -3066,7 +2985,7 @@ function main() {
                     optgroups.get(opt.group).appendChild(option);
                 }
                 for (const g of optgroups.values()) scanGeneratorFamily.appendChild(g);
-                const candidateKey = lastLabKey ? lastLabKey : (forcedFamilyKey ?? prevFamilyKey);
+                const candidateKey = forcedFamilyKey ?? prevFamilyKey;
                 // First load defaults to the Lorentzian / Voigt study.
                 selectedFamilyKey = candidateKey && familyOptions.some((o) => o.key === candidateKey)
                     ? candidateKey
@@ -3074,7 +2993,6 @@ function main() {
                 scanGeneratorFamily.value = selectedFamilyKey;
                 scanGeneratorFamily.onchange = () => {
                     updateScanSignalControls(scanGeneratorFamily.value);
-                    if (labModeActive) return;
                     updateScanStrategyControl();
                     updateScanRepeatControl();
                     findAndDisplayPlot();
@@ -3083,20 +3001,11 @@ function main() {
                 selectedFamilyKey = familyOptions[0].key;
             }
 
-            setLabMode(selectedFamilyKey);
-            if (selectedFamilyKey.startsWith(LAB_KEY_PREFIX)) { lastLabKey = selectedFamilyKey; return; }
-            lastLabKey = null;
-
             if (selectedFamilyKey === '__ungrouped__') {
                 scanGeneratorFacetsRow.style.display = 'none';
                 scanGeneratorFlatRow.style.display = '';
                 scanGeneratorFacets.dataset.selectedGenerators = '[]'; delete scanGeneratorFacets.dataset.selectionEmpty;
                 selectedScanGenerator = renderSegmentedControl(scanGenerator, ungrouped, previousGenerator);
-            } else if (selectedFamilyKey === '__matlab__') {
-                scanGeneratorFacetsRow.style.display = 'none';
-                scanGeneratorFlatRow.style.display = '';
-                scanGeneratorFacets.dataset.selectedGenerators = '[]'; delete scanGeneratorFacets.dataset.selectionEmpty;
-                selectedScanGenerator = renderSegmentedControl(scanGenerator, matlab, previousGenerator);
             } else {
                 scanGeneratorFacetsRow.style.display = '';
                 // Only carry the previous generator's facet selections into the new
@@ -3287,11 +3196,8 @@ function main() {
         }
     }
 
-    // Rebuilds the noise multi-select from whichever generators are currently
-    // selected (single generator, or the full Width/Contrast facet match set).
-    // Pulled out of updateScanSignalControls so a facet-only change can refresh
-    // just the noise list without rebuilding the facet buttons themselves (see
-    // the facet 'controlchange' handler in renderGeneratorFacetSelects).
+    // Rebuilds the noise buttons from the currently selected generator. Separate from updateScanSignalControls so a
+    // facet-only change can refresh the noise list without rebuilding the facet buttons.
     function refreshScanNoiseControlForSelectedGenerators() {
         const selectedGenSet = new Set(getSelectedScanGenerators());
         const noiseItems = [...new Set(
@@ -3301,7 +3207,7 @@ function main() {
         )];
 
         const prev = getSelectedScanNoises();
-        renderMultiSelectNoiseControl(scanNoise, noiseItems, prev.length ? prev : null);
+        renderNoiseControl(scanNoise, noiseItems, prev.length ? prev : null);
     }
 
     // A manifest entry that carries the scan graph itself (the Run view and Bayesian
@@ -3345,10 +3251,16 @@ function main() {
                     p.generator === selectedScanGenerator &&
                     p.noise === selectedScanNoise &&
                     p.strategy === selectedScanStrategy &&
-                    isSuccessRun(p) &&
+                    // A lab recording has one run per file: it is shown also when it did not converge (and says so).
+                    (dataMode === 'lab' || isSuccessRun(p)) &&
                     hasScanGraph(p)
             )
             .map((p) => String(p.repeat ?? p.attempt ?? 1));
+        const unfinished = dataMode === 'lab' && scanPlots.find((p) => p.generator === selectedScanGenerator
+            && p.noise === selectedScanNoise && p.strategy === selectedScanStrategy && hasScanGraph(p) && !isSuccessRun(p));
+        const labRunStatus = document.getElementById('lab-run-status');
+        labRunStatus.hidden = !unfinished;
+        labRunStatus.textContent = unfinished ? `This run did not converge: ${FAILURE_LABELS[unfinished.failure_reason] || unfinished.failure_reason}.` : '';
         const { value: selectedRepeat, items: repeatItems } = renderSelectControl(
             scanRepeat,
             scanRepeatItems,
@@ -3359,22 +3271,10 @@ function main() {
             scanRepeat.dataset.value = selectedRepeat;
         }
         updateRepeatNavButtons();
-
-        const viewToggleContainer = document.getElementById('scan-view-toggle-container');
-        if (viewToggleContainer) {
-            if (repeatItems.length > 0) {
-                viewToggleContainer.style.display = 'flex';
-            } else {
-                viewToggleContainer.style.display = 'none';
-                const singleBtn = document.querySelector('#scan-view-mode button[data-value="single"]');
-                if (singleBtn) singleBtn.click();
-            }
-        }
     }
 
     function updateAllScanControls() {
         updateScanSignalControls();
-        updateNoiseViewMode();
         updateScanStrategyControl();
         updateScanRepeatControl();
     }
@@ -6888,7 +6788,108 @@ function main() {
     // Single source of truth for which Scan/Compare panel is visible and what it
     // renders. All entry points (toggle click, plot refresh, range-mode refresh)
     // route through here so the aggregate axes stay consistent.
+    // Show a lab recording's SBED run in the Single run view. Returns true when its data needs a page reload.
+    function showRecordingRun(generator, noise) {
+        if (generator === controlValue(scanGenerator) && noise === getEffectiveScanNoise()) return false;
+        if (window.nvisionNeedsWiderLoad && window.nvisionNeedsWiderLoad(generator)) {
+            const params = getHashParams();
+            params.set('data', 'lab');
+            params.set('lab', window.NVLab.current());
+            params.set('view', 'single');
+            params.set('noise', noise);
+            params.delete('repeat');
+            location.hash = params.toString();
+            window.nvisionNavigateToGenerator(generator);
+            return true;
+        }
+        scanGenerator.dataset.value = generator;
+        scanNoise.dataset.selectedValues = JSON.stringify([noise]);
+        updateScanStrategyControl();
+        updateScanRepeatControl();
+        findAndDisplayPlot();
+        return false;
+    }
+
+    // Lab data: lab-view.js draws the pickers and its own body; the Single run panels show only for a recording.
+    function showLabPanels(mode) {
+        const section = document.getElementById('scan-section');
+        section.classList.add('data-lab');
+        document.body.classList.add('lab-mode');
+        document.getElementById('article-view').style.display = 'none';
+        document.getElementById('lab-controls').style.display = '';
+        const showRun = (on) => {
+            document.getElementById('scan-repeat-view').style.display = on ? 'block' : 'none';
+            // Collapsed, not display:none: the Run plots still render into it and Plotly cannot size a hidden panel.
+            document.getElementById('scan-run-content').style.cssText = on ? '' : 'height:0; overflow:hidden; visibility:hidden;';
+            const stopping = document.getElementById('stopping-criteria-row');
+            if (!on && stopping) stopping.style.display = 'none';
+            const compare = document.getElementById('scan-compare-sweep-row');
+            if (compare) compare.style.display = 'none';
+        };
+        let reloading = false;
+        window.NVLab.show(mode, {
+            showRun,
+            showRecordingRun: (generator, noise) => { reloading = showRecordingRun(generator, noise) || reloading; },
+            changed: () => syncHashFromState(),
+        });
+        if (!reloading) syncHashFromState();
+    }
+
+    function setDataMode(next) {
+        if (next === dataMode) return;
+        const mode = document.querySelector('#scan-view-mode button.is-active').dataset.value;
+        if (next === 'lab') {
+            try { sessionStorage.setItem(SIM_SELECTION_KEY, JSON.stringify([controlValue(scanGenerator), getEffectiveScanNoise()])); } catch (e) { /* storage blocked: the default is picked on return */ }
+        }
+        dataMode = next;
+        markDataButtons();
+        if (next === 'lab') { showScanViewPanels(mode); return; }
+        document.getElementById('scan-section').classList.remove('data-lab');
+        document.body.classList.remove('lab-mode');
+        document.getElementById('lab-controls').style.display = 'none';
+        document.getElementById('lab-view').style.display = 'none';
+        window.NVLab.leave();
+        let saved = null;
+        try { saved = JSON.parse(sessionStorage.getItem(SIM_SELECTION_KEY) || 'null'); } catch (e) { /* ignore */ }
+        if (saved && (!saved[0] || isMatlabGenerator(saved[0]))) saved = null;
+        // The address leaves lab data first: a picker below may reload the page, which reads it back.
+        const params = getHashParams();
+        ['data', 'lab', 'repeat'].forEach((k) => params.delete(k));
+        params.set('view', mode);
+        if (saved) { params.set('generator', saved[0]); params.set('noise', saved[1]); } else { params.delete('generator'); params.delete('noise'); }
+        history.replaceState(null, '', `${location.pathname}${location.search}#${params}`);
+        if (saved && window.nvisionNeedsWiderLoad && window.nvisionNeedsWiderLoad(saved[0])) {
+            window.nvisionNavigateToGenerator(saved[0]);
+            return;
+        }
+        // Without a saved simulated selection (the page opened on lab data) the page loads again on its default one.
+        if (!saved) { location.reload(); return; }
+        const parsed = parseGeneratorFacets(saved[0]);
+        if (parsed) {
+            facetSelectionStore.set(parsed.family, Object.fromEntries(
+                parsed.axes.map((a) => [a.key, new Set([axisDisplayValue(a.value)])])));
+        }
+        scanGenerator.dataset.value = saved[0];
+        scanNoise.dataset.selectedValues = JSON.stringify([saved[1]]);
+        updateAllScanControls();
+        findAndDisplayPlot();
+        showScanViewPanels(mode);
+    }
+
+    function markDataButtons() {
+        for (const b of document.querySelectorAll('#scan-data-mode button')) {
+            const on = b.dataset.value === dataMode;
+            b.classList.toggle('is-active', on);
+            b.setAttribute('aria-checked', String(on));
+            b.tabIndex = on ? 0 : -1;
+        }
+    }
+    document.getElementById('scan-data-mode').addEventListener('click', (e) => {
+        if (e.target.tagName === 'BUTTON') setDataMode(e.target.dataset.value);
+    });
+
     function showScanViewPanels(mode) {
+        if (dataMode === 'lab') { showLabPanels(mode); return; }
         const repeatView = document.getElementById('scan-repeat-view');
         const articleView = document.getElementById('article-view');
         const stoppingRow = document.getElementById('stopping-criteria-row');
@@ -6898,6 +6899,8 @@ function main() {
         // Collapsed, not display:none: the Run plots still render into it and Plotly cannot size a hidden panel.
         if (runContent) runContent.style.cssText = mode === 'single' ? '' : 'height:0; overflow:hidden; visibility:hidden;';
         if (articleView) articleView.style.display = 'none';
+        // The claims tabs share the signal pickers; only the single-run controls go.
+        document.getElementById('scan-section').classList.toggle('claims-mode', mode !== 'single');
 
         const compareSweepRow = document.getElementById('scan-compare-sweep-row') || document.getElementById('scan-compare-sweep-container');
         if (compareSweepRow) {
@@ -6912,12 +6915,11 @@ function main() {
         if (mode === 'single') {
             if (repeatView) repeatView.style.display = 'block';
             updateStoppingCriteriaVisibility(currentPlot);
-        } else if (mode === 'article') {
-            // The Simulation page has its own line / window / SNR pickers (static/article-view.js).
+        } else {
             if (stoppingRow) stoppingRow.style.display = 'none';
             if (articleView) {
                 articleView.style.display = 'block';
-                if (window.NVArticleView) window.NVArticleView.render(articleView);
+                if (window.NVArticleView) window.NVArticleView.render(articleView, [controlValue(scanGenerator), getEffectiveScanNoise()], mode);
             }
         }
         syncHashFromState();
@@ -7258,7 +7260,6 @@ function main() {
         findAndDisplayPlot();
     });
     scanNoise.addEventListener('controlchange', () => {
-        updateNoiseViewMode();
         updateScanStrategyControl();
         updateScanRepeatControl();
         findAndDisplayPlot();
@@ -7318,9 +7319,9 @@ function main() {
         const hNoise = params.get('noise');
         const hStrategy = params.get('strategy');
         const hRepeat = params.get('repeat');
-        // Removed views (Information / Stages, Scaling, Sanity, Cost & search, Accuracy) open the Simulation page.
+        // Removed views (Article claims, Information / Stages, Scaling, Sanity, Cost & search, Accuracy) open Across cases.
         const hViewRaw = params.get('view');
-        const hView = ['stages', 'scaling', 'sanity', 'locators', 'accuracy', 'failed-runs'].includes(hViewRaw) ? 'article' : hViewRaw;
+        const hView = ['article', 'stages', 'scaling', 'sanity', 'locators', 'accuracy', 'failed-runs'].includes(hViewRaw) ? 'across' : hViewRaw;
         const hBayesTab = params.get('bayesTab');
 
         if (hGenerator) scanGenerator.dataset.value = hGenerator;
@@ -7329,8 +7330,11 @@ function main() {
         if (hRepeat) scanRepeat.dataset.value = hRepeat;
         if (hBayesTab) pendingHashBayesTab = hBayesTab;
 
+        markDataButtons();
+        if (dataMode === 'lab') window.NVLab.select(params.get('lab'));
         updateAllScanControls();
         findAndDisplayPlot();
+        if (dataMode === 'lab' && !hView) showScanViewPanels('single');
 
         if (hView) {
             const targetBtn = Array.from(document.querySelectorAll('#scan-view-mode button'))

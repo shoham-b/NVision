@@ -260,18 +260,6 @@ a:focus-visible {
     border-color: var(--primary);
     color: var(--surface);
 }
-.segmented-control .noise-btn.is-range-anchor {
-    background: var(--primary-strong);
-    border-color: var(--primary-strong);
-    color: var(--surface);
-    outline: 2px solid var(--surface);
-    outline-offset: -3px;
-}
-.segmented-control .noise-btn.is-range-preview {
-    background: var(--primary-soft);
-    border-color: var(--primary-soft);
-    color: var(--surface);
-}
 
 .facet-select-wrapper {
     display: inline-flex;

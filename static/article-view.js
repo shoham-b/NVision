@@ -1,27 +1,23 @@
-// Simulation page: one panel per claim of the article, in the order of a run's regimes (search + localize, converge,
-// refine) and then calibration. Every number comes from the server; this file only fetches and draws:
+// Claims on the simulated runs, in two views sharing app.js's signal pickers: "This case" (the picked use case: its
+// generator and SNR, over its repeats) and "Across cases" (every use case of the picked line, the picked one ringed).
+// Panels follow the order of a run's regimes (search + localize, converge, refine) and then calibration. Every number
+// comes from the server; this file only fetches and draws:
 //   /api/claims             nvision/metrics/claims_report.py (rms error and claimed σ, (n0, q) line, regimes, coverage)
 //   /api/search-bounds      nvision/cli/search_bounds_api.py (change-of-measure bound, elimination model, search MSE)
 //   /api/detection-aligned  nvision/metrics/detection_aligned.py (ρ against van Trees restarted at detection, negentropy)
 //   /api/refine-rates       nvision/metrics/refine_rates_runs.py (placement q, offset histogram, speedup)
-// Default scope: the `article` run group's search grid, the Lorentzian NVCenter-voigt-span<W>-gs0-hfunresolved line at
-// every window W. The group's other families are selectable as a Line: the lab mirror (one generator per lab window)
-// and tracking (one per Gaussian prior width), where Bayesian-SBED-KnownShape also runs.
-// and SNR, Bayesian-SBED against SimpleSweep-optimal. Called by app.js (showScanViewPanels('article')).
+// A line is one study's use cases that differ only in the window (or tracking prior) and the SNR: the search grid, the
+// lab mirror (one generator per lab window, at each linewidth) or tracking (one per Gaussian prior width), where
+// Bayesian-SBED-KnownShape also runs. Study and parameter names are those of bootstrap.js's nvisionGeneratorAxes.
+// Called by app.js (showScanViewPanels('case' | 'across')).
 // Needs ensurePlotly from plotly-utils.js and daPlotRho / daPlotNegentropy from detection-aligned-view.js.
 (function () {
     const SBED = 'Bayesian-SBED';
     const SWEEP = 'SimpleSweep-optimal';
     const KNOWN = 'Bayesian-SBED-KnownShape';
     const LOCATORS = [SBED, KNOWN, SWEEP];
-    const DEFAULT_FAMILY = 'NVCenter-voigt-span*-gs0-hfunresolved';
-    // A family is a set of generators that differ in one number, the page's axis. First match wins.
-    const AXES = [
-        { re: /^(.*-span-lab-w)([\d.]+)(MHz-fwhm[\d.]+MHz)$/, name: 'Window', text: (v) => `${v} MHz` },
-        { re: /^(.*-hfunresolved-track)([\d.]+)()$/, name: 'Prior σ₀', text: (v) => `${v} FWHM` },
-        { re: /^(.*-span)([\d.]+)(-.*)$/, name: 'Window', text: (v) => `span ${v}` },
-    ];
-    const axisMatch = (gen) => { for (const a of AXES) { const m = a.re.exec(gen); if (m) return { a, m }; } return null; };
+    // The grid axes the page's panels run against: each study has exactly one of them.
+    const X_AXES = ['window', 'lab_window', 'tracking_prior'];
     const SNR_RE = /^SNR\(([\d.eE+-]+)\)$/;
     const GAUSS_WITHIN = { 1: 0.6827, 2: 0.9545 };
     const WORKERS = 3;
@@ -41,9 +37,15 @@
         const m = Math.floor(v.length / 2);
         return v.length % 2 ? v[m] : 0.5 * (v[m - 1] + v[m]);
     };
-    const spanOf = (gen) => { const x = axisMatch(gen); return x ? Number(x.m[2]) : null; };
-    const familyOf = (gen) => { const x = axisMatch(gen); return x ? `${x.m[1]}*${x.m[3]}` : null; };
-    const axisOf = (gen) => { const x = axisMatch(gen); return x ? x.a : AXES[AXES.length - 1]; };
+    // A generator's study, its x axis and its other axes, or null when it has no x axis.
+    const infoOf = (gen) => {
+        const parsed = window.nvisionGeneratorAxes((window.NVISION_GENERATOR_GRID_INFO || {})[gen]);
+        const x = parsed && parsed.axes.find((a) => X_AXES.includes(a.key));
+        return x ? { study: parsed.family, label: parsed.familyLabel, x, others: parsed.axes.filter((a) => a !== x) } : null;
+    };
+    // A line is the generators of one study that differ only in the x axis.
+    const familyOf = (gen) => { const i = infoOf(gen); return i ? [i.study, ...i.others.map((a) => `${a.key}=${a.value}`)].join('|') : null; };
+    const spanOf = (gen) => infoOf(gen).x.value;
     const snrOf = (noise) => { const m = SNR_RE.exec(noise); return m ? Number(m[1]) : null; };
 
     // ── Fetching: one queue for the whole page, the selected use case first; every response kept for the session ──
@@ -108,93 +110,134 @@
             <p class="chart-claim" id="${id}-claim"></p>
             <div id="${id}" style="height:${height}px; width:100%;"><p class="empty-state">Loading…</p></div>
         </div>`;
+    // The picked use case among `items` (rows carrying generator and noise).
+    const picked = (items) => items.filter((r) => state.uc && r.generator === state.uc[0] && r.noise === state.uc[1]);
+    // Adds the ring around the picked use case's points; `points`: [{x, y}], missing values skipped.
+    const withRing = (traces, points) => {
+        const p = points.filter((q) => q.x != null && q.y != null);
+        return p.length ? [...traces, window.NVClaimPanels.ringTrace(p)] : traces;
+    };
     const setClaim = (id, html) => { const el = document.getElementById(`${id}-claim`); if (el) el.innerHTML = html; };
     const val = (v) => `<span class="claim-value">${v}</span>`;
 
     // ── Page state ──
-    const state = { family: null, gens: [], noises: [], uc: null, root: null, combos: null };
+    // uc: the picked [generator, noise]. caseKey / acrossLine / acrossKey: what each section currently shows.
+    const state = { family: null, gens: [], noises: [], uc: null, root: null, combos: null, ready: null, wanted: null, caseKey: null, acrossLine: null, acrossKey: null };
+    const CASE_PANELS = ['art-overview', 'art-search', 'art-rho', 'art-negentropy', 'art-hist', 'art-calib'];
+    const ACROSS_PANELS = ['art-searchcost', 'art-detectors', 'art-q', 'art-speedup', 'art-rates', 'art-spread', 'art-coverage', 'art-pit'];
+    const TITLES = {
+        case: ['This case — simulated runs', 'The one use case picked above (study, parameters and SNR), over all its cached runs: Bayesian-SBED against SimpleSweep-optimal. A run passes four regimes: search + localize until its own dip test fires, converge until the posterior is a single Gaussian peak (negentropy < 0.05), then refine, where 1/MSE grows at q·I_max. Measured data is under Data: Lab.'],
+        across: ['Across cases — simulated runs', 'Every window (or tracking prior) and SNR of the study picked above, one point per use case; the picked use case is ringed. Each panel tests one claim of the article on the cached runs, with the theory curve beside the data. Measured data is under Data: Lab.'],
+    };
 
     function skeleton() {
         return `
-        <h2>Simulation — the article's claims <span tabindex="0" class="help-icon-visible" title="Each panel tests one claim of the article on the cached runs, with the theory curve beside the data. A run passes four regimes: search + localize until its own dip test fires, converge until the posterior is a single Gaussian peak (negentropy < 0.05), then refine, where 1/MSE grows at q·I_max. Panels marked 'one use case' follow the Window and SNR pickers; the others span every use case of the line. Lab data: pick a lab as the Study.">?</span></h2>
-        <div class="sticky-selectors" style="display:flex; flex-wrap:wrap; align-items:center; gap:0.5em 1.2em; margin:0 0 0.6em;">
-            <span class="control-row" style="margin:0;"><span class="control-label">Line:</span>
-                <select class="control-select" id="art-family" aria-label="Line shape family"></select></span>
-            <span class="control-row" style="margin:0;"><span class="control-label" id="art-axis-label">Window:</span>
-                <span class="segmented-control" id="art-window" role="radiogroup" aria-label="Drive window"></span></span>
-            <span class="control-row" style="margin:0;"><span class="control-label">SNR:</span>
-                <span class="segmented-control" id="art-snr" role="radiogroup" aria-label="SNR"></span></span>
-            <span id="art-progress" style="font-size:0.85em; color:var(--slate-600);"></span>
-        </div>
+        <h2 id="art-title"></h2>
+        <p id="art-selected" class="facet-fixed-note" style="margin:0 0 0.4em;"></p>
         <div id="art-notice"></div>
+        <div data-scope="case">
         <h3 class="group-label">Search + localize</h3>
         <div class="chart-pair">
-            ${card('art-overview', 'Error over the run (one use case)', "Root mean square over the runs of the true error of zeeman_shift, in units of the line's FWHM Γ, against the measurement count n. Dotted: the elimination model, the article's mean curve (Eq. mean-curve: a search that clears the window one reach Δd per measurement, then van Trees from each detection). Dashed: the change-of-measure bound, which no strategy can beat during the search. Dash-dot: the data limit (n I_max)^-1/2, reached only by measuring every time at the steepest slope. Vertical lines: SBED's median detection step and median Gaussian onset.")}
-            ${card('art-search', 'Search against the bounds (one use case)', 'ρ_search(n) = bound MSE ÷ measured mean squared true error over the runs, during the search. Solid: against the change-of-measure bound (Eq. search-bound), which holds for any strategy, adaptive or not: ρ must stay ≤ 1. Dotted: against the elimination model, a reference rather than a bound. Shown where enough runs are still running; vertical lines mark each locator\'s median detection step.')}
-        </div>
-        <div class="chart-pair" style="margin-top:1.5em;">
-            ${card('art-searchcost', 'Search cost vs window (shared with the Lab page)', 'One point per use case: the median step at which the runs detected the dip (the dip test), against Eq. search-cost, (8/π)(W/Γ)/(k SNR²) with k = 1 shot, Γ the FWHM and SNR = C/σ the article SNR of the use case. A lower bound for any strategy at low SNR. The Lab page draws the same panel from the lab runs.')}
-            ${card('art-detectors', 'Two detection definitions on the same runs', "One point per use case and locator: the median step of the lab's detector (the first steep, lasting drop of the claimed σ, located to the stored steps) against the median step of the simulation's dip test, over the runs both detect. On the dashed line the two definitions agree.")}
+            ${card('art-overview', 'Error over the run', "Root mean square over the runs of the true error of zeeman_shift, in units of the line's FWHM Γ, against the measurement count n. Dotted: the elimination model, the article's mean curve (Eq. mean-curve: a search that clears the window one reach Δd per measurement, then van Trees from each detection). Dashed: the change-of-measure bound, which no strategy can beat during the search. Dash-dot: the data limit (n I_max)^-1/2, reached only by measuring every time at the steepest slope. Vertical lines: SBED's median detection step and median Gaussian onset.")}
+            ${card('art-search', 'Search against the bounds', 'ρ_search(n) = bound MSE ÷ measured mean squared true error over the runs, during the search. Solid: against the change-of-measure bound (Eq. search-bound), which holds for any strategy, adaptive or not: ρ must stay ≤ 1. Dotted: against the elimination model, a reference rather than a bound. Shown where enough runs are still running; vertical lines mark each locator\'s median detection step.')}
         </div>
         <h3 class="group-label">Converge</h3>
         <div class="chart-pair">
-            ${card('art-rho', 'After detection: ρ against restarted van Trees (one use case)', "Every run is aligned at its own detection (lag k = n − n_d). ρ(k) = mean over runs of the van Trees bound restarted there, 1/(J_τ + k I_max) with J_τ the Fisher information of the run's posterior at detection, ÷ the mean squared true error. ρ ≤ 1 by van Trees; ρ near 1 means the run gains information at the data limit. Dotted: the same with the elimination model's J_d = 12/Δd².")}
-            ${card('art-negentropy', 'Posterior negentropy after detection (one use case)', 'Median (band: quartiles) of the posterior negentropy, its distance from a Gaussian of the same variance, against the lag since the run\'s own detection. The posterior has converged to a single Gaussian peak once the negentropy stays below 0.05 (dotted); the diamond marks the median onset.')}
+            ${card('art-rho', 'After detection: ρ against restarted van Trees', "Every run is aligned at its own detection (lag k = n − n_d). ρ(k) = mean over runs of the van Trees bound restarted there, 1/(J_τ + k I_max) with J_τ the Fisher information of the run's posterior at detection, ÷ the mean squared true error. ρ ≤ 1 by van Trees; ρ near 1 means the run gains information at the data limit. Dotted: the same with the elimination model's J_d = 12/Δd².")}
+            ${card('art-negentropy', 'Posterior negentropy after detection', 'Median (band: quartiles) of the posterior negentropy, its distance from a Gaussian of the same variance, against the lag since the run\'s own detection. The posterior has converged to a single Gaussian peak once the negentropy stays below 0.05 (dotted); the diamond marks the median onset.')}
+        </div>
+        <h3 class="group-label">Refine</h3>
+        <div class="chart-pair">
+            ${card('art-hist', 'Where measurements fall after detection', 'Share of the measurements after each run\'s detection per unit of offset from the nearest true line centre, in units of the true HWHM γ. The information of one measurement peaks on the steepest slopes, at ±γ/√3 (dashed); a sweep spreads its measurements evenly.')}
+        </div>
+        <h3 class="group-label">Calibration</h3>
+        <div class="chart-pair">
+            ${card('art-calib', 'True error vs claimed σ over the run', 'Root mean square of the true error over the runs ÷ root mean square of the claimed σ, against n. 1 (dashed) = the claimed σ is honest on average; above 1 = overconfident. Before the posterior is Gaussian the claimed σ is not a 68 % interval, so read the curve from the Gaussian onset (vertical lines) on.')}
+        </div>
+        </div>
+        <div data-scope="across">
+        <p id="art-progress" style="font-size:0.85em; color:var(--slate-600); margin:0;"></p>
+        <div id="art-across-notice"></div>
+        <h3 class="group-label">Search + localize</h3>
+        <div class="chart-pair">
+            ${card('art-searchcost', 'Search cost vs window (also under Data: Lab)', 'One point per use case: the median step at which the runs detected the dip (the dip test), against Eq. search-cost, (8/π)(W/Γ)/(k SNR²) with k = 1 shot, Γ the FWHM and SNR = C/σ the article SNR of the use case. A lower bound for any strategy at low SNR. Data: Lab draws the same panel from the lab runs.')}
+            ${card('art-detectors', 'Two detection definitions on the same runs', "One point per use case and locator: the median step of the lab's detector (the first steep, lasting drop of the claimed σ, located to the stored steps) against the median step of the simulation's dip test, over the runs both detect. On the dashed line the two definitions agree.")}
         </div>
         <h3 class="group-label">Refine</h3>
         <div class="chart-pair">
             ${card('art-q', 'Information rate q vs window', "q: 1/MSE grows late in the run as q·I_max·(n − n₀) (Eq. strategy-numbers). Filled: q fitted to the run-averaged true error over the late window (open: that window is not linear, so the late regime is not reached). Crosses: the placement efficiency, the mean I(d)/I_max of the measurements after detection. One point per use case (hover: SNR). Dashed: a sweep spreads its measurements over the window and gets q = 8πΓ/(27W) (Eq. sweep-info).")}
-            ${card('art-hist', 'Where measurements fall after detection (one use case)', 'Share of the measurements after each run\'s detection per unit of offset from the nearest true line centre, in units of the true HWHM γ. The information of one measurement peaks on the steepest slopes, at ±γ/√3 (dashed); a sweep spreads its measurements evenly.')}
-        </div>
-        <div class="chart-pair" style="margin-top:1.5em;">
             ${card('art-speedup', 'Speedup over the sweep vs window', 'Filled: the measured speedup at a precise target, R∞ = q(SBED) ÷ q(best sweep), each q fitted to the late true error. Open: the ratio of the measurements to the most precise target both reach in at least half of their runs. Dotted: the prediction 27/(8π)·q·W/Γ ≈ 1.07 q W/Γ with q SBED\'s own rate in that use case (Eq. speedup times q); dashed: the same at q = 1.')}
-            ${card('art-calib', 'True error vs claimed σ over the run (one use case)', 'Root mean square of the true error over the runs ÷ root mean square of the claimed σ, against n. 1 (dashed) = the claimed σ is honest on average; above 1 = overconfident. Before the posterior is Gaussian the claimed σ is not a 68 % interval, so read the curve from the Gaussian onset (vertical lines) on.')}
         </div>
         <div class="chart-pair" style="margin-top:1.5em;">
-            ${card('art-rates', 'Information per measurement after detection (shared with the Lab page)', "Circles: the claimed rate q̂, the slope of 1/⟨σ̂²⟩ per measurement in units of I_max over the second half of the lags after each run's detection; it needs only the claimed σ, so the lab reads the same number. Crosses: the placement efficiency, the mean I(d)/I_max of the measurements after detection. Dashed: the sweep rate 8πΓ/(27W).")}
-            ${card('art-spread', 'Claimed σ vs the spread of the runs (shared with the Lab page)', 'One point per use case and locator: the rms claimed σ at the end of the run against the rms true error over the runs (the prior ensemble). On the dashed line the claimed σ is honest on average. The Lab page draws the same panel with the scatter of repeated runs in place of the true error.')}
+            ${card('art-rates', 'Information per measurement after detection (also under Data: Lab)', "Circles: the claimed rate q̂, the slope of 1/⟨σ̂²⟩ per measurement in units of I_max over the second half of the lags after each run's detection; it needs only the claimed σ, so the lab reads the same number. Crosses: the placement efficiency, the mean I(d)/I_max of the measurements after detection. Dashed: the sweep rate 8πΓ/(27W).")}
+            ${card('art-spread', 'Claimed σ vs the spread of the runs (also under Data: Lab)', 'One point per use case and locator: the rms claimed σ at the end of the run against the rms true error over the runs (the prior ensemble). On the dashed line the claimed σ is honest on average. Data: Lab draws the same panel with the scatter of repeated runs in place of the true error.')}
         </div>
         <h3 class="group-label">Calibration</h3>
         <div class="chart-pair">
             ${card('art-coverage', 'Coverage at the end of the run vs window', 'Share of runs whose final true error lies within 1 claimed σ (circles) and 2 claimed σ (diamonds), from the signed z = error / σ the runs store. A calibrated Gaussian posterior gives 0.683 and 0.954 (dashed). One point per use case; the accuracy at the end is not itself a quality metric (it reflects the stop target).')}
             ${card('art-pit', 'Coverage by the posterior\'s own quantiles (PIT)', 'Share of runs whose truth lies in the central 68 % and 95 % of their own particle posterior (probability integral transform), which holds also before the posterior is Gaussian. Needs runs recorded with the PIT series (pit_final).')}
+        </div>
         </div>`;
     }
 
-    // ── Selection controls ──
-    function segmented(el, items, current, onPick) {
-        el.innerHTML = items.map(([value, text]) => `<button type="button" role="radio" aria-checked="${value === current}" class="${value === current ? 'is-active' : ''}" tabindex="${value === current ? 0 : -1}" data-value="${esc(value)}">${esc(text)}</button>`).join('');
-        el.onclick = (e) => {
-            const btn = e.target.closest('button');
-            if (btn) onPick(btn.dataset.value);
-        };
-    }
+    // Every generator these views can show: it has an x axis and runs of one of their locators.
+    const shownGenerators = () => [...new Set(state.combos.filter((c) => LOCATORS.includes(c.strategy) && infoOf(c.generator)).map((c) => c.generator))];
 
-    function renderControls() {
-        const fam = document.getElementById('art-family');
-        const families = [...new Set(state.combos.map((c) => familyOf(c.generator)).filter(Boolean))].sort();
-        fam.innerHTML = families.map((f) => `<option value="${esc(f)}" ${f === state.family ? 'selected' : ''}>${esc(f)}</option>`).join('');
-        fam.onchange = () => { selectFamily(fam.value); };
-        const [g, n] = state.uc;
-        document.getElementById('art-axis-label').textContent = `${axisOf(g).name}:`;
-        segmented(document.getElementById('art-window'), state.gens.map((x) => [x, axisOf(x).text(spanOf(x))]), g, (v) => { state.uc = [v, state.uc[1]]; renderControls(); loadUseCase(); });
-        segmented(document.getElementById('art-snr'), state.noises.map((x) => [x, String(snrOf(x) ?? x)]), n, (v) => { state.uc = [state.uc[0], v]; renderControls(); loadUseCase(); });
-    }
-
-    function selectFamily(family) {
+    function setLine(family) {
         state.family = family;
         const ofFamily = state.combos.filter((c) => familyOf(c.generator) === family && LOCATORS.includes(c.strategy));
         state.gens = [...new Set(ofFamily.map((c) => c.generator))].sort((a, b) => spanOf(a) - spanOf(b));
         state.noises = [...new Set(ofFamily.map((c) => c.noise))].sort((a, b) => (snrOf(a) ?? 0) - (snrOf(b) ?? 0));
-        if (!state.gens.length) {
-            document.getElementById('art-notice').innerHTML = `<p class="notice-amber">No Bayesian-SBED or SimpleSweep-optimal runs for ${esc(family)}.</p>`;
-            return;
+        state.caseKey = null;
+    }
+
+    // "Window (FWHM) 3 · SNR 4": the picked use case in words.
+    function selectionText([g, n]) {
+        const i = infoOf(g);
+        return `${i.x.label} ${i.x.value} · SNR ${snrOf(n) ?? n}`;
+    }
+
+    // Draws the wanted scope for the wanted selection. Nothing is fetched for a section that is not shown.
+    function apply() {
+        const { selection, scope } = state.wanted;
+        const [g, n] = selection;
+        document.getElementById('art-title').innerHTML = `${TITLES[scope][0]} <span tabindex="0" class="help-icon-visible" title="${esc(TITLES[scope][1])}">?</span>`;
+        const note = document.getElementById('art-notice');
+        const selected = document.getElementById('art-selected');
+        const sections = [...state.root.querySelectorAll('[data-scope]')];
+        const shown = shownGenerators();
+        let missing = null;
+        if (!shown.length) missing = 'No search grid, simulated lab conditions or tracking runs in this cache.';
+        else if (!shown.includes(g)) missing = 'Claims cover the Search grid, Simulated lab conditions and Tracking studies, and the selected signal is not one of them. Pick one of these under Study above.';
+        else if (!state.combos.some((c) => c.generator === g && c.noise === n && LOCATORS.includes(c.strategy))) missing = 'No Bayesian-SBED or SimpleSweep-optimal runs for this selection. Pick another SNR or parameter value above.';
+        note.innerHTML = missing ? `<p class="notice-amber">${esc(missing)}</p>` : '';
+        sections.forEach((el) => { el.style.display = !missing && el.dataset.scope === scope ? '' : 'none'; });
+        if (missing) { selected.textContent = ''; return; }
+        if (familyOf(g) !== state.family) setLine(familyOf(g));
+        state.uc = [g, n];
+        const key = state.uc.join('|');
+        const study = infoOf(g).label;
+        // The study's parameters beside the x axis (such as Linewidth): fixed along a line.
+        const fixed = infoOf(g).others.map((a) => `${a.label} ${a.value}`).join(' · ');
+        selected.textContent = scope === 'case'
+            ? `${study}: ${[fixed, selectionText(state.uc)].filter(Boolean).join(' · ')}.`
+            : `${study}${fixed ? `, with ${fixed}` : ''}: ${state.gens.length} × ${state.noises.length} use cases (${infoOf(g).x.label} × SNR). Ringed points: your selection, ${selectionText(state.uc)}.`;
+        if (scope === 'case' && state.caseKey !== key) {
+            state.caseKey = key;
+            loadUseCase();
         }
-        // Default use case: the middle window at the middle SNR.
-        state.uc = [state.gens[Math.floor((state.gens.length - 1) / 2)], state.noises[Math.floor((state.noises.length - 1) / 2)]];
-        renderControls();
-        loadUseCase();
-        loadAcross();
+        if (scope === 'across') {
+            if (state.acrossLine !== state.family) {
+                state.acrossLine = state.family;
+                state.acrossKey = key;
+                loadAcross();
+            } else if (state.acrossKey !== key) {
+                state.acrossKey = key;
+                drawAcross();
+            }
+        }
+        // A plot drawn while its section was hidden has the wrong width.
+        state.root.querySelectorAll(`[data-scope="${scope}"] .js-plotly-plot`).forEach((el) => Plotly.Plots.resize(el));
     }
 
     // ── Data per use case ──
@@ -217,7 +260,7 @@
     function loadUseCase() {
         const [g, n] = state.uc;
         const here = () => state.uc[0] === g && state.uc[1] === n;
-        ['art-overview', 'art-search', 'art-rho', 'art-negentropy', 'art-hist', 'art-calib'].forEach((id) => {
+        CASE_PANELS.forEach((id) => {
             const div = document.getElementById(id);
             if (div) div.innerHTML = '<p class="empty-state">Loading (the first view of a use case reads every run, up to a minute)…</p>';
             setClaim(id, '');
@@ -241,14 +284,18 @@
         let count = 0;
         const errors = [];
         const total = 4 * gens.length;
+        ACROSS_PANELS.forEach((id) => {
+            document.getElementById(id).innerHTML = '<p class="empty-state">Loading…</p>';
+            setClaim(id, '');
+        });
+        document.getElementById('art-across-notice').innerHTML = '';
         const progress = () => {
-            const el = document.getElementById('art-progress');
-            if (!el) return;
+            if (state.acrossLine !== family) return;
             const failed = errors.length ? ` · ${errors.length} failed: ${errors.slice(0, 2).join('; ')}` : '';
-            el.textContent = (count < total ? `Loading every use case: ${count}/${total} requests…` : `${state.gens.length} windows × ${state.noises.length} SNRs loaded.`) + failed;
+            document.getElementById('art-progress').textContent = (count < total ? `Loading every use case: ${count}/${total} requests…` : 'Every use case loaded.') + failed;
         };
         progress();
-        const redraw = () => { if (state.family === family) drawAcross(); };
+        const redraw = () => { if (state.family === family && state.acrossLine === family) drawAcross(); };
         const track = (url) => fetchJson(url).catch((err) => { errors.push(err.message); }).then(() => { count += 1; progress(); redraw(); });
         gens.forEach((g) => { track(claimsUrl(g)); track(ratesUrl(g)); track(boundsUrl(g)); track(alignedUrl(g)); });
     }
@@ -273,9 +320,9 @@
         drawCoverage(claimRows);
         drawPit(claimRows);
         drawShared(claimRows, rateCases, boundCases, alignedRows);
-        const note = document.getElementById('art-notice');
+        const note = document.getElementById('art-across-notice');
         const msgs = failures.flatMap((f) => (f.errors || []).map((e) => `${f.generator} ${f.noise}: ${e.message}`));
-        if (note) note.innerHTML = msgs.length ? `<p class="notice-amber">Refine rates could not rebuild ${msgs.length} use case(s): ${esc(msgs.slice(0, 3).join('; '))}${msgs.length > 3 ? '…' : ''}</p>` : '';
+        note.innerHTML = msgs.length ? `<p class="notice-amber">Refine rates could not rebuild ${msgs.length} use case(s): ${esc(msgs.slice(0, 3).join('; '))}${msgs.length > 3 ? '…' : ''}</p>` : '';
     }
 
     // ── Search + localize ──
@@ -290,7 +337,7 @@
             if (!r || !r.rms_curve) continue;
             traces.push({ x: r.rms_curve.n, y: r.rms_curve.error.map((v) => v / gamma), mode: 'lines', name: `${label(name)} rms true error`, line: { color: colorOf(name), width: 2.5 } });
         }
-        if (u) {
+        if (u && !u.error) {   // the search card shows the reason the bounds are missing
             const sq = (arr) => arr.map((v) => (v == null ? null : Math.sqrt(v) / gamma));
             if (u.curves.elimination_model) traces.push({ x: u.n, y: sq(u.curves.elimination_model), ...theory('elimination model (Eq. mean-curve)', 'dot') });
             traces.push({ x: u.n, y: sq(u.curves.change_of_measure), ...theory('change-of-measure bound (Eq. search-bound)', 'dash') });
@@ -400,7 +447,11 @@
         traces.push({ x: grid, y: grid.map((x) => Math.min(1, (8 * Math.PI) / (27 * x))), ...theory('sweep 8πΓ/(27W)') });
         const lay = layout('window W / Γ', 'q = rate / I_max');
         lay.shapes = [hline(1, 'dot')];
-        plot(div, traces, lay);
+        plot(div, withRing(traces, [
+            ...picked(claimRows).filter((r) => LOCATORS.includes(r.strategy) && r.fitted_rate && r.window_phys && r.fwhm_phys)
+                .map((r) => ({ x: r.window_phys / r.fwhm_phys, y: r.fitted_rate.rate })),
+            ...picked(rateCases).flatMap((u) => LOCATORS.map((name) => ({ x: u.window_over_fwhm, y: u.locators && u.locators[name] ? u.locators[name].placement_efficiency_median : null }))),
+        ]), lay);
         const qs = claimRows.filter((r) => r.strategy === SBED && r.fitted_rate && r.fitted_rate.linear).map((r) => r.fitted_rate.rate);
         const sweepRatio = claimRows.filter((r) => r.strategy === SWEEP && r.fitted_rate && r.fitted_rate.linear && r.window_phys && r.fwhm_phys)
             .map((r) => r.fitted_rate.rate / ((8 * Math.PI) / (27 * (r.window_phys / r.fwhm_phys))));
@@ -453,12 +504,15 @@
         traces.push({ x: [lo, hi], y: [lo, hi].map((x) => (27 / (8 * Math.PI)) * x), ...theory('27/(8π) W/Γ (q = 1)') });
         const lay = layout('window W / Γ', 'speedup over the best sweep');
         lay.shapes = [hline(1, 'dot')];
-        plot(div, traces, lay);
+        plot(div, withRing(traces, [
+            ...picked(meas).map((u) => ({ x: u.window_over_fwhm, y: u.speedup.speedup_fitted })),
+            ...picked(precise.map((p) => ({ ...p.u, r: p.r }))).map((u) => ({ x: u.window_over_fwhm, y: u.r })),
+        ]), lay);
         const ratio = meas.map((u) => { const q = qOf(u); return q ? u.speedup.speedup_fitted / ((27 / (8 * Math.PI)) * q * u.window_over_fwhm) : null; });
         setClaim('art-speedup', `Article: at a precise target the speedup is about 1.07 q W/Γ. Measured ÷ predicted, median over ${meas.length} use cases: ${val(fmt(median(ratio), 2))}.`);
     }
 
-    // ── Shared with the Lab page (static/claim-panels.js): the sim adapter ──
+    // ── Shared with Data: Lab (static/claim-panels.js): the sim adapter ──
     const symbolOf = (name) => (name === SBED ? 'circle' : name === KNOWN ? 'diamond' : 'square');
     const findCase = (list, r) => list.find((u) => u.generator === r.generator && u.noise === r.noise);
     function drawShared(claimRows, rateCases, boundCases, alignedRows) {
@@ -468,7 +522,7 @@
             name: label(name), color: colorOf(name), symbol: symbolOf(name),
             points: claimRows.filter((r) => r.strategy === name).map((r) => {
                 const u = findCase(boundCases, r);
-                return { x: xOf(r), median: r.regimes ? r.regimes.detection_step : null, snr: u && !u.error ? u.snr : null, label: r.noise };
+                return { x: xOf(r), median: r.regimes ? r.regimes.detection_step : null, snr: u && !u.error ? u.snr : null, label: r.noise, selected: picked([r]).length > 0 };
             }).filter((q) => q.x && q.snr),
         }));
         if (search.some((s) => s.points.length)) {
@@ -484,6 +538,7 @@
                 return {
                     x: c ? xOf(c) : null, claimedRate: late.claimed_rate ?? null,
                     placement: u && u.locators && u.locators[name] ? u.locators[name].placement_efficiency_median : null, label: r.noise,
+                    selected: picked([r]).length > 0,
                 };
             }).filter((q) => q.x),
         }));
@@ -495,7 +550,7 @@
         const spread = LOCATORS.map((name) => ({
             name: label(name), color: colorOf(name), symbol: symbolOf(name),
             points: claimRows.filter((r) => r.strategy === name && r.rms_curve).map((r) => ({
-                claimed: r.rms_curve.claimed_sigma.at(-1), spread: r.rms_curve.error.at(-1), label: r.noise,
+                claimed: r.rms_curve.claimed_sigma.at(-1), spread: r.rms_curve.error.at(-1), label: r.noise, selected: picked([r]).length > 0,
             })),
         }));
         if (spread.some((s) => s.points.length)) {
@@ -530,7 +585,8 @@
         const lo = Math.max(1, Math.min(...vals) / 1.5), hi = Math.max(...vals) * 1.5;
         traces.push({ x: [lo, hi], y: [lo, hi], mode: 'lines', name: 'the two definitions agree', line: { color: token('slate-500'), dash: 'dash', width: 1.5 } });
         const lay = layout("median step, simulation's dip test", "median step, lab's sigma drop");
-        plot(div, traces, lay);
+        plot(div, withRing(traces, picked(alignedRows).filter((r) => LOCATORS.includes(r.strategy) && r.detector_comparison)
+            .map((r) => ({ x: r.detector_comparison.median_a, y: r.detector_comparison.median_b }))), lay);
         setClaim('art-detectors', `Sigma drop ÷ dip test, median over use cases (per use case: median over runs): ${val(fmt(median(deltas), 3))}.`);
     }
 
@@ -573,7 +629,8 @@
         const lay = layout('window W / Γ', 'share of runs', 'log', 'linear');
         lay.yaxis.range = [0, 1.05];
         lay.shapes = [hline(GAUSS_WITHIN[1]), hline(GAUSS_WITHIN[2])];
-        plot(div, traces, lay);
+        plot(div, withRing(traces, picked(rows).filter((r) => LOCATORS.includes(r.strategy))
+            .flatMap((r) => [1, 2].map((k) => ({ x: r.window_phys / r.fwhm_phys, y: r.coverage_z_final[`within_${k}`] })))), lay);
         const sb = rows.filter((r) => r.strategy === SBED);
         setClaim('art-coverage', `SBED within 1σ / 2σ, median over ${sb.length} use cases: ${val(fmt(median(sb.map((r) => r.coverage_z_final.within_1)), 2))} / ${val(fmt(median(sb.map((r) => r.coverage_z_final.within_2)), 2))} (calibrated: 0.68 / 0.95).`);
     }
@@ -601,32 +658,37 @@
         const lay = layout('window W / Γ', 'share of runs', 'log', 'linear');
         lay.yaxis.range = [0, 1.05];
         lay.shapes = [hline(GAUSS_WITHIN[1]), hline(GAUSS_WITHIN[2])];
-        plot(div, traces, lay);
+        plot(div, withRing(traces, picked(rows).filter((r) => LOCATORS.includes(r.strategy))
+            .flatMap((r) => [1, 2].map((k) => ({ x: r.window_phys / r.fwhm_phys, y: r.coverage_pit_final[`within_${k}`] })))), lay);
         const sb = rows.filter((r) => r.strategy === SBED);
         setClaim('art-pit', `SBED inside its central 68 % / 95 %, median over ${sb.length} use cases: ${val(fmt(median(sb.map((r) => r.coverage_pit_final.within_1)), 2))} / ${val(fmt(median(sb.map((r) => r.coverage_pit_final.within_2)), 2))}.`);
     }
 
     // ── Entry point ──
-    async function render(root) {
-        if (!root) return;
-        await ensurePlotly();
-        if (state.root === root && state.family) return;   // already drawn: keep the loaded data and the selection
+    async function init(root) {
+        const resp = await fetch(api('combos'), { cache: 'no-store' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        state.combos = await resp.json();
         state.root = root;
-        root.innerHTML = skeleton();
+    }
+
+    // `selection`: app.js's picked [generator, noise]; `scope`: 'case' or 'across'.
+    async function render(root, selection, scope) {
+        if (!root) return;
+        state.wanted = { selection, scope };
+        if (!state.ready) {
+            root.innerHTML = skeleton();
+            root.querySelectorAll('[data-scope]').forEach((el) => { el.style.display = 'none'; });
+            state.ready = ensurePlotly().then(() => init(root));
+        }
         try {
-            const resp = await fetch(api('combos'), { cache: 'no-store' });
-            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-            state.combos = await resp.json();
+            await state.ready;
         } catch (err) {
-            document.getElementById('art-notice').innerHTML = `<p class="notice-amber">Could not list the cached runs: ${esc(err.message)}</p>`;
+            state.ready = null;
+            root.innerHTML = `<p class="notice-amber">Could not list the cached runs: ${esc(err.message)}</p>`;
             return;
         }
-        const families = new Set(state.combos.map((c) => familyOf(c.generator)).filter(Boolean));
-        if (!families.size) {
-            document.getElementById('art-notice').innerHTML = '<p class="notice-amber">No window-grid runs (NVCenter-…-span&lt;W&gt;-…) in this cache.</p>';
-            return;
-        }
-        selectFamily(families.has(DEFAULT_FAMILY) ? DEFAULT_FAMILY : [...families].sort()[0]);
+        apply();   // the latest wanted selection, also when several calls waited
     }
 
     window.NVArticleView = { render };

@@ -34,6 +34,7 @@ from nvision.metrics.run_axes import RUN_AXIS_KEYS
 from nvision.runner.cache import _decompress_text
 from nvision.sim.combinations import PLAIN_SWEEP_STRATEGIES, CombinationGrid
 from nvision.sim.defaults import PARAM_ABSOLUTE_CONVERGENCE_THRESHOLDS
+from nvision.sim.presets import window_grid_study_fields
 from nvision.tools.artifacts import _slim_manifest_entry
 from nvision.tools.json_sanitize import sanitize_non_finite
 
@@ -262,7 +263,8 @@ def _generator_grid_info_for(bridge: CacheBridge, combo: dict) -> dict | None:
     entries, _main_row = found
     scan_entry = next((e for e in entries if e.get("type") == "scan"), None)
     metrics = (scan_entry or {}).get("metrics") or {}
-    return {k: v for k, v in metrics.items() if k.startswith("grid_") and v is not None}
+    fields = {k: v for k, v in metrics.items() if k.startswith("grid_") and v is not None}
+    return fields | window_grid_study_fields().get(combo["generator"], {})
 
 
 # Per-repeat scalars served by /api/run-rows (the Step size view): flat result-row fields, no arrays.
@@ -379,6 +381,34 @@ def _add_lab_study_route(app: FastAPI, lab_dirs: list[Path], run_dir: Path) -> N
     def lab_sweeps() -> dict:
         return lab_sweeps_payload(load_sweep_records(run_dir))
 
+    @app.get("/api/lab-study-folders")
+    def lab_study_folders() -> dict[str, str]:
+        """Study name -> the folder its processed statistics are read from, relative to the served directory."""
+        return {
+            name: (path.relative_to(run_dir) if path.is_relative_to(run_dir) else path).as_posix()
+            for name, path in discover_labs(lab_dirs).items()
+        }
+
+    run_windows: dict[Path, int] = {}
+
+    @app.get("/api/lab-run-index")
+    def lab_run_index(name: str) -> list[dict]:
+        """``[{"file", "window_mhz"}]`` of one lab's runs, the window being the run's recorded drive_freq scan width."""
+        labs = discover_labs(lab_dirs)
+        if name not in labs:
+            raise HTTPException(status_code=404, detail=f"No lab named {name!r}")
+        index = []
+        for file in lab_run_files(labs[name]):
+            path = lab_mat_dir(labs[name]) / file
+            if path not in run_windows:
+                try:
+                    lo, hi = run_trace(path)["scan_range_mhz"]
+                except (ValueError, OSError) as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+                run_windows[path] = round(hi - lo)
+            index.append({"file": file, "window_mhz": run_windows[path]})
+        return index
+
     @app.get("/api/lab-runs")
     def lab_runs(name: str) -> list[str]:
         labs = discover_labs(lab_dirs)
@@ -433,7 +463,7 @@ def _add_lab_study_route(app: FastAPI, lab_dirs: list[Path], run_dir: Path) -> N
 def build_app(cache_dir: Path, run_dir: Path, lab_dirs: list[Path] | None = None) -> FastAPI:
     """Build the FastAPI app serving the repo's frontend against *cache_dir*.
 
-    *lab_dirs*: folders searched for the lab studies listed under the UI's Study dropdown.
+    *lab_dirs*: folders searched for the lab studies the UI lists under Data: Lab.
 
     *run_dir* is only needed for run-specific files that genuinely vary per
     run (``locator_results.parquet``, ``run_status.json``) — index.html, JS, CSS,

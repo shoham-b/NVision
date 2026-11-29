@@ -22,6 +22,32 @@
 <div class="tab-bar" role="tablist"></div>
 <div aria-labelledby="tab-scan" class="section tab-panel" id="scan-section" role="tabpanel">
     <h2>Scan measurements <span tabindex="0" class="help-icon-visible" title="Individual scan showing measured points (colored by phase) and the inferred signal location.">?</span></h2>
+    <div class="scan-view-toggle" id="scan-data-toggle-container" style="margin-bottom: 0.5em;">
+        <span class="control-label" style="margin-right: 0.5em;" id="scan-data-label">Data:</span>
+        <div class="segmented-control" id="scan-data-mode" role="radiogroup" aria-labelledby="scan-data-label">
+            <button type="button" role="radio" aria-checked="true" data-value="sim" class="is-active" tabindex="0">Simulated</button>
+            <button type="button" role="radio" aria-checked="false" data-value="lab" tabindex="-1">Lab</button>
+        </div>
+    </div>
+    <div class="scan-view-toggle" id="scan-view-toggle-container" style="margin-bottom: 1em;">
+        <span class="control-label" style="margin-right: 0.5em;" id="scan-view-label">Show:</span>
+        <div class="segmented-control" id="scan-view-mode" role="radiogroup" aria-labelledby="scan-view-label">
+            <button type="button" role="radio" aria-checked="true" data-value="single" class="is-active" tabindex="0" id="scan-view-single-btn">Single run</button>
+            <button type="button" role="radio" aria-checked="false" data-value="case" tabindex="-1" id="scan-view-case-btn">This case</button>
+            <button type="button" role="radio" aria-checked="false" data-value="across" tabindex="-1" id="scan-view-across-btn">Across cases</button>
+        </div>
+    </div>
+    <!-- Lab data: study and run pickers (static/lab-view.js, window.NVLab). -->
+    <div id="lab-controls" class="panel panel-signal" style="display:none; margin-bottom:1em;">
+        <div class="control-row" id="lab-study-row">
+            <span class="control-label">Study:</span>
+            <select aria-label="Lab study" class="control-select" id="lab-study"></select>
+        </div>
+        <p class="facet-fixed-note" id="lab-explain"></p>
+        <p class="facet-fixed-note" id="lab-source"></p>
+        <div id="lab-pickers" class="control-row"></div>
+        <p id="lab-run-status" class="notice-amber" hidden></p>
+    </div>
     <div class="scan-controls-split">
         <div class="panel panel-signal">
             <h3 class="panel-title">Signal (pl_normalized)</h3>
@@ -37,8 +63,11 @@
                 <span class="control-label">Parameters:</span>
                 <span id="scan-generator-facets"></span>
             </div>
-            <div id="signal-equation-panel" class="signal-equation-panel" style="display:none;"></div>
+            <div class="control-row" id="scan-noise-row">
+                <span class="control-label" id="scan-noise-label">SNR:</span>
                 <div aria-label="Scan noise" class="segmented-control" id="scan-noise" role="radiogroup"></div>
+            </div>
+            <div id="signal-equation-panel" class="signal-equation-panel" style="display:none;"></div>
         </div>
         <div class="panel panel-locator" id="panel-locator" hidden>
             <h3 class="panel-title">Locator</h3>
@@ -57,13 +86,6 @@
                     <button type="button" role="radio" aria-checked="false" data-value="all_converged" tabindex="-1">Converged</button>
                 </div>
             </div>
-        </div>
-    </div>
-    <div class="scan-view-toggle" id="scan-view-toggle-container" style="display: none; margin-top: 1em; margin-bottom: 0.5em;">
-        <span class="control-label" style="margin-right: 0.5em;" id="scan-view-label">View:</span>
-        <div class="segmented-control" id="scan-view-mode" role="radiogroup" aria-labelledby="scan-view-label">
-            <button type="button" role="radio" aria-checked="true" data-value="single" class="is-active" tabindex="0" id="scan-view-single-btn">Run</button>
-            <button type="button" role="radio" aria-checked="false" data-value="article" tabindex="-1" id="scan-view-article-btn">Simulation</button>
         </div>
     </div>
     <div id="scan-repeat-view" class="sticky-selectors">
@@ -97,7 +119,7 @@
             </select>
         </div>
     </div>
-    <!-- Everything about ONE repeat: shown only in the Run view (showScanViewPanels). -->
+    <!-- Everything about ONE repeat: shown only in the Single run view (showScanViewPanels). -->
     <div id="scan-run-content">
     <div class="metrics" id="scan-metrics"></div>
     <div id="scan-comparison-selector"></div>
@@ -190,12 +212,12 @@
     </div>
     
     
-    <!-- ── Simulation page: one panel per claim of the article (static/article-view.js). ── -->
+    <!-- ── This case / Across cases: one panel per claim of the article (static/article-view.js). ── -->
     <div id="article-view" class="view-panel" style="display:none;"></div>
 
-    <!-- ── Lab tab: calibration on real lab data (sources added with `nv matlab`, synced by nv serve) ── -->
+    <!-- ── Lab data: the body under #lab-controls (lab-view.js). ── -->
     <div id="lab-view" style="display:none; margin-top:1em; padding-top:1em; border-top:1px solid #eee;">
-        <h2 style="margin:0 0 0.4em;">Lab — the article's claims on real data <span tabindex="0" class="help-icon-visible" title="One folder of runs of the lab's own MATLAB BayesianESR (not NVision SBED), repeated per drive_freq window: the search cost against Eq. search-cost, the information per measurement after each run's own detection against the sweep rate, and the claimed σ against the scatter of repeated runs. Lab: raw sweeps (SBED): every raw ESR recording run through SBED, with its claimed σ checked against a fit of sweeps it never saw.">?</span></h2>
+        <h2 style="margin:0 0 0.4em;" id="lab-title"></h2>
         <div id="lab-body"></div>
     </div>
 
