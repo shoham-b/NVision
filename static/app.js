@@ -2310,7 +2310,7 @@ function main() {
             strategy: controlValue(scanStrategy) || null,
             repeat: controlValue(scanRepeat) || null,
             view: viewBtn ? viewBtn.dataset.value : null,
-            data: dataMode === 'lab' ? 'lab' : null,
+            data: dataMode,
             lab: dataMode === 'lab' ? (window.NVLab.current() || null) : null,
             bayesTab: bayesBtn ? bayesBtn.dataset.tab : null,
         });
@@ -2925,7 +2925,7 @@ function main() {
     // its onchange handler, would immediately revert the dropdown to the old family.
     // "sim" or "lab" (the Data switch). Lab data has its own study and run pickers (static/lab-view.js); a lab
     // recording run through SBED is drawn by the Single run view below.
-    let dataMode = getHashParams().get('data') === 'lab' ? 'lab' : 'sim';
+    let dataMode = window.NVISION_DATA_MODE;   // resolved by bootstrap.js, which scoped the manifest to it
     const SIM_SELECTION_KEY = 'nvisionSimSelection';   // the simulated [generator, noise] while on lab data
 
     function updateScanSignalControls(forcedFamilyKey = null) {
@@ -6842,6 +6842,7 @@ function main() {
             try { sessionStorage.setItem(SIM_SELECTION_KEY, JSON.stringify([controlValue(scanGenerator), getEffectiveScanNoise()])); } catch (e) { /* storage blocked: the default is picked on return */ }
         }
         dataMode = next;
+        window.nvisionRememberDataMode(next);
         markDataButtons();
         if (next === 'lab') { showScanViewPanels(mode); return; }
         document.getElementById('scan-section').classList.remove('data-lab');
@@ -6854,7 +6855,8 @@ function main() {
         if (saved && (!saved[0] || isMatlabGenerator(saved[0]))) saved = null;
         // The address leaves lab data first: a picker below may reload the page, which reads it back.
         const params = getHashParams();
-        ['data', 'lab', 'repeat'].forEach((k) => params.delete(k));
+        ['lab', 'repeat'].forEach((k) => params.delete(k));
+        params.set('data', 'sim');
         params.set('view', mode);
         if (saved) { params.set('generator', saved[0]); params.set('noise', saved[1]); } else { params.delete('generator'); params.delete('noise'); }
         history.replaceState(null, '', `${location.pathname}${location.search}#${params}`);
