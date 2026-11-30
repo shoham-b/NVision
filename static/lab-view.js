@@ -1014,8 +1014,19 @@ async function renderLabSweeps(body, only = null, picked = null) {
         hooks.showRecordingRun(entry.generator, noise);
     }
 
+    // What "Add to compare" adds: {case} for the picked window of the lab's own runs, else {why}.
+    function currentCase() {
+        const key = sel.study || '';
+        if (!key.startsWith('own:')) return { why: 'Recorded-sweep runs can’t be compared yet.' };
+        const chosen = sel.own[key];
+        return chosen && Number.isFinite(chosen.window)
+            ? { case: { kind: 'lab', study: key.slice('own:'.length), window: chosen.window } }
+            : { why: 'The study is still loading.' };
+    }
+
     window.NVLab = {
         show,
+        currentCase,
         current: () => sel.study,
         select: (key) => { if (key) sel.study = key; },
         leave: () => { token += 1; },

@@ -1949,6 +1949,16 @@ body.lab-mode h1 { font-size: 1.25em; margin: 0 0 0.5em; padding-bottom: 0.25em;
 #lab-controls #lab-pickers:empty { display: none; }
 #scan-section.data-lab ~ #lab-view, #scan-section.data-lab #lab-view { margin-top: 0.4em !important; border-top: none !important; padding-top: 0 !important; }
 
+/* Compare: only the page switch and the comparison itself. */
+#scan-section.data-compare > :not(#scan-mode-row):not(#compare-view) { display: none !important; }
+#scan-section.data-compare #scan-view-toggle-container { display: none; }
+.compare-case { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 0.6em; align-items: start; padding: 0.5em 0; border-top: 1px solid var(--slate-200); font-size: 0.92em; }
+.compare-case svg { margin-top: 0.55em; }
+.compare-tag { display: inline-block; font-size: 0.85em; padding: 0 0.5em; margin: 0.15em 0.35em 0 0; border-radius: 4px; background: var(--amber-50); color: var(--amber-800); }
+.compare-note { color: var(--slate-600); font-size: 0.85em; }
+.compare-options { border-top: 1px solid var(--slate-200); padding-top: 0.6em; }
+.compare-add { margin: 0.25em 0; }
+
 /* ── Design-system tokens and components used by the article views (docs/design_system/tokens.css,
       components/bundle.css: ChartCard, EmptyState, Notice). Values copied verbatim; keep them in sync. ── */
 :root {
