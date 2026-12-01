@@ -150,7 +150,8 @@ function _nvisionForcedUnscoped() {
     }
 }
 
-// The last Data choice ("sim" or "lab"), kept across visits. Written by app.js when the user presses the Data switch.
+// The last page ("sim", "lab" or "compare"), kept across visits. Written by app.js when the user presses the switch.
+const NVISION_DATA_MODES = ['sim', 'lab', 'compare'];
 const NVISION_DATA_MODE_KEY = 'nvisionDataMode';
 window.nvisionRememberDataMode = function (mode) {
     try { localStorage.setItem(NVISION_DATA_MODE_KEY, mode); } catch (e) { /* storage blocked: not remembered */ }
@@ -160,12 +161,12 @@ window.nvisionRememberDataMode = function (mode) {
 async function _nvisionDataMode(hasLabData) {
     const params = new URLSearchParams((location.hash || '').replace(/^#/, ''));
     const asked = params.get('data');
-    if (asked === 'lab' || asked === 'sim') return asked;
+    if (NVISION_DATA_MODES.includes(asked)) return asked;
     const generator = params.get('generator');
     if (generator) return generator.startsWith('MATLAB:') ? 'lab' : 'sim';
     let stored = null;
     try { stored = localStorage.getItem(NVISION_DATA_MODE_KEY); } catch (e) { /* storage blocked */ }
-    if (stored === 'lab' || stored === 'sim') return stored;
+    if (NVISION_DATA_MODES.includes(stored)) return stored;
     return (await hasLabData()) ? 'lab' : 'sim';
 }
 
@@ -222,10 +223,10 @@ window.NVISION_BOOTSTRAP = (async () => {
 
         let scopeGenerators = null; // null == unscoped (fallback when combos is empty/unknown)
         let fullGenerator = null; // the one generator that also gets its non-scan (bayesian_*) entries
-        if (allGenerators.length && !_nvisionForcedUnscoped() && window.NVISION_DATA_MODE === 'lab') {
-            // Lab pages read their own APIs; only a recording's Single run needs manifest entries, for its generator.
+        if (allGenerators.length && !_nvisionForcedUnscoped() && window.NVISION_DATA_MODE !== 'sim') {
+            // Lab and Compare read their own APIs; only a lab recording's Single run needs manifest entries.
             const hashGenerator = _nvisionHashGenerator();
-            fullGenerator = hashGenerator && hashGenerator.startsWith('MATLAB:') && allGenerators.includes(hashGenerator)
+            fullGenerator = window.NVISION_DATA_MODE === 'lab' && hashGenerator && hashGenerator.startsWith('MATLAB:') && allGenerators.includes(hashGenerator)
                 ? hashGenerator : null;
             scopeGenerators = fullGenerator ? [fullGenerator] : [];
         } else if (allGenerators.length && !_nvisionForcedUnscoped()) {

@@ -34,6 +34,7 @@ The UI shows the article's quantities under shorter labels; the full table is in
 | `claim-panels.js` | ~130 | Panels shared by the Simulation and Lab pages (`window.NVClaimPanels`), fed by a per-source adapter |
 | `detection-aligned-view.js` | ~140 | Plots of runs aligned at their own detection (ρ, negentropy, lab rates), used by both pages |
 | `lab-view.js` | ~600 | Lab data (`window.NVLab`): study and run pickers; the lab's own runs (claims, run replay) and the recordings table |
+| `compare-view.js` | ~230 | Compare (`window.NVCompare`): the case list and the overlaid claimed-uncertainty chart |
 | `reload.js` | ~95 | Recalculate button, `r` keyboard shortcut, `init()` entry point that awaits bootstrap then calls `main()` |
 
 ## Script load order
@@ -170,7 +171,14 @@ Key sections inside `main()` (in order of appearance):
      `sanity`, `locators`, `accuracy`, `failed-runs`) open Across cases, and so does a Simulated page whose address
      names no view: it is the landing view. A `data=` in the address wins over the Data choice remembered from the
      last visit, also when only the hash changes.
-   * **Data: Simulated / Lab** (`#scan-data-mode`, above "Show:") picks the source; all three tabs work with both.
+   * **Simulated / Lab / Compare** (`#scan-data-mode`, above "Show:") picks the page; the three tabs work on Simulated
+     and Lab. **Compare** overlays up to five cases added with **Add to compare** (on Single run and This case: a
+     simulated signal with one locator, or a window of the lab's own runs; raw recordings cannot be added yet). Its one
+     chart is the claimed uncertainty over the run, computed for every source by `/api/compare/claimed-sigma`
+     (`nvision/metrics/compare_curves.py`): median and quartiles over runs, up to where the case's first run ends. A
+     lab study that saved no per-run histories is listed with that reason and not drawn. The list is kept in
+     `localStorage` (`nvisionCompare`) and in the address (`cases=`). A new script must also be listed in
+     `_STATIC_ASSET_NAMES` (`api_server.py`), or `nv serve` does not send it.
      Everything above describes Simulated. With Lab, `window.NVLab` (`static/lab-view.js`) draws `#lab-controls`
      (Study and the run pickers; what the data is, what the view shows and the source folder open from its "?") and the
      sync line `#lab-sync` beside the switches; the section heading and the Repeat and sweep-comparison rows are
@@ -185,7 +193,7 @@ Key sections inside `main()` (in order of appearance):
        Across cases = z per file and the folder's held-out comparison table, the picked file marked
        (`renderLabSweeps`).
 
-     The URL hash carries `data=sim` or `data=lab`, and `lab=<study key>`. `bootstrap.js` picks the data before
+     The URL hash carries `data=sim`, `data=lab` or `data=compare`, and `lab=<study key>`. `bootstrap.js` picks the data before
      fetching the manifest: the address (`data=`, else a `generator=`), else the last press of the Data switch
      (`localStorage` `nvisionDataMode`), else Lab when there is lab data. On Lab it fetches no manifest, except the
      entries of a recording's generator named in the address. With no lab data, Lab says how to add or sync it.
@@ -228,6 +236,6 @@ Both formats are decoded by `_decodePlotlyFigure` in `plotly-utils.js`.
 After every change to `static/`, mirror to `artifacts/`:
 
 ```powershell
-@("bootstrap.js","run-status.js","lab-view.js","claim-panels.js","detection-aligned-view.js","article-view.js","format-utils.js","plotly-utils.js","app.js","reload.js","index.html","styles.css") |
+@("bootstrap.js","run-status.js","lab-view.js","claim-panels.js","detection-aligned-view.js","article-view.js","compare-view.js","format-utils.js","plotly-utils.js","app.js","reload.js","index.html","styles.css") |
     ForEach-Object { Copy-Item "static\$_" "artifacts\$_" -Force }
 ```

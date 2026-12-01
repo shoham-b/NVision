@@ -134,6 +134,7 @@ def prepare_static_ui_data(out_dir: Path) -> Path:
         "plotly-utils.js",
         "run-status.js",
         "reload.js",
+        "compare-view.js",
     ]
     for js_file in js_files:
         js_src = _STATIC_DIR / js_file

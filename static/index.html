@@ -12,6 +12,7 @@
     <script src="lab-view.js"></script>
     <script src="detection-aligned-view.js"></script>
     <script src="article-view.js"></script>
+    <script src="compare-view.js"></script>
 </head>
 <body>
 <h1>NVision results <span id="out-dir-display"></span></h1>
@@ -24,10 +25,10 @@
     <h2>Scan measurements <span tabindex="0" class="help-icon-visible" title="Individual scan showing measured points (colored by phase) and the inferred signal location.">?</span></h2>
     <div id="scan-mode-row">
     <div class="scan-view-toggle" id="scan-data-toggle-container" style="margin-bottom: 0.5em;">
-        <span class="control-label" style="margin-right: 0.5em;" id="scan-data-label">Data:</span>
-        <div class="segmented-control" id="scan-data-mode" role="radiogroup" aria-labelledby="scan-data-label">
+        <div class="segmented-control" id="scan-data-mode" role="radiogroup" aria-label="Page">
             <button type="button" role="radio" aria-checked="true" data-value="sim" class="is-active" tabindex="0">Simulated</button>
             <button type="button" role="radio" aria-checked="false" data-value="lab" tabindex="-1">Lab</button>
+            <button type="button" role="radio" aria-checked="false" data-value="compare" tabindex="-1">Compare</button>
         </div>
     </div>
     <div class="scan-view-toggle" id="scan-view-toggle-container" style="margin-bottom: 1em;">
@@ -54,6 +55,10 @@
             <p class="facet-fixed-note" id="lab-source"></p>
         </div>
         <p id="lab-run-status" class="notice-amber" hidden></p>
+        <div id="compare-add-lab" class="control-row compare-add">
+            <button type="button" class="control-button">Add to compare</button>
+            <span class="compare-note" role="status"></span>
+        </div>
     </div>
     <div class="scan-controls-split">
         <div class="panel panel-signal">
@@ -73,6 +78,12 @@
             <div class="control-row" id="scan-noise-row">
                 <span class="control-label" id="scan-noise-label">SNR:</span>
                 <div aria-label="Scan noise" class="segmented-control" id="scan-noise" role="radiogroup"></div>
+            </div>
+            <div id="compare-add-sim" class="control-row compare-add">
+                <span class="control-label">Method:</span>
+                <select aria-label="Method to add to compare" class="control-select"></select>
+                <button type="button" class="control-button">Add to compare</button>
+                <span class="compare-note" role="status"></span>
             </div>
             <div id="signal-equation-panel" class="signal-equation-panel" style="display:none;"></div>
         </div>
@@ -221,6 +232,9 @@
     
     <!-- ── This case / Across cases: one panel per claim of the article (static/article-view.js). ── -->
     <div id="article-view" class="view-panel" style="display:none;"></div>
+
+    <!-- ── Compare: cases picked on Simulated or Lab, overlaid (compare-view.js). ── -->
+    <div id="compare-view" style="display:none;"></div>
 
     <!-- ── Lab data: the body under #lab-controls (lab-view.js). ── -->
     <div id="lab-view" style="display:none; margin-top:1em; padding-top:1em; border-top:1px solid #eee;">
