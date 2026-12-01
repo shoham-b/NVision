@@ -2,12 +2,20 @@
 
 The NVision CLI (`uv run nv`) is a Typer-driven command-line interface for running experiments, rendering reports, and managing caches.
 
+`nv --help` groups the commands by task (Run simulations, Look at results, Lab data, Cache and metrics) and answers in
+under a second: the root lists them from `COMMANDS` in `nvision/cli/app_instance.py` and imports a command's module
+only when that command runs or its own `--help` is asked for. A new command must be added to `COMMANDS` (module, help
+panel, first line of its docstring); `tests/test_cli_lazy.py` fails otherwise. `nv run --help` groups its options into
+panels the same way (Select what to run, Budget, Resume, Cache, Machine and output, Custom grid).
+
 ## Main Commands
 
 | Command | Description |
 |---|---|
 | `run` | Run a batch of simulation experiments based on provided parameters. |
 | `run-single` | Run a single (generator, noise, strategy) combination. |
+| `status` | Where the latest (or a chosen) run stands: its group's combinations done / partial / missing, repeats done, whether it and `nv serve` are running. `--json` for scripts. |
+| `runs` | List recorded runs with their ids, for `--resume-run`. |
 | `demo` | Quick demo to validate improvements - fast, focused, visual. |
 | `groups` | Run preset simulation groups. |
 | `graphs` | Build the graphs still queued by an earlier run (see [Deferred Graph Generation](graph_queue.md)). |
@@ -99,6 +107,19 @@ uv run nv render
 
 # Render only specific strategies
 uv run nv render --filter-strategy Bayesian
+```
+
+### `nv status`
+Read-only summary of a recorded run (`--run latest`, `~N` or an id prefix; see `nv runs`). Progress is counted over
+every combination of the run's group, so a combination the run skipped because the cache already held it counts as
+done; "this run executed N" is the part its log shows. The history does not record filters, so a filtered run is
+measured against its whole group. No time-left estimate is given: with cached repeats reused, the cache alone cannot
+tell this run's pace. Reading the cache takes tens of seconds on a large one.
+
+```bash
+uv run nv status
+uv run nv status --json            # the same summary as JSON (combinations, repeats, below_target, server)
+uv run nv status --out C:/path/to/artifacts --logs-root C:/path/to/logs
 ```
 
 ### `nv serve`

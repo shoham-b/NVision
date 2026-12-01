@@ -23,7 +23,7 @@ overwrites/reads the shared cache. Match the command to the intent:
 | Only changed plotting/viz code, sim results unchanged | Restart `nv serve` (it serves live from cache, no `nv render`/manifest-file step) |
 | View results in the browser | `nv serve` (port 18080; safe to start before/during a run — press `r` in-browser to pick up new repeats or restart the process to pick up viz code changes) |
 | Inspect or prune the cache | `nv cache list` / `nv cache clean --filter-strategy <name>` |
-| Check progress on a still-running `nv run` | `nv cache progress --repeats N` — see `nvision-run-monitoring` skill |
+| Check progress on a still-running `nv run` | `nv status` (`--json` to parse) — or `nv cache progress --repeats N` per combination; see `nvision-run-monitoring` skill |
 | Check whether repeats are converging well, not just finishing | `nv cache convergence --breakdown strategy` — see `nvision-convergence-check` skill |
 | Check that plot data actually decodes across the whole run | `nv cache check-plots --type scan` — see `nvision-plot-integrity-check` skill |
 
