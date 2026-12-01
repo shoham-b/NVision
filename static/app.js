@@ -2663,7 +2663,7 @@ function main() {
 
             const btnGroup = document.createElement('span');
             btnGroup.setAttribute('aria-label', meta.label);
-            renderButtonControl(btnGroup, values, seed, axisValueCompare);
+            renderButtonControl(btnGroup, values, seed, axisValueCompare, shortAxisLabels(values));
             store[meta.key] = new Set(JSON.parse(btnGroup.dataset.selectedValues || '[]'));
 
             btnGroup.addEventListener('controlchange', () => {
@@ -2816,11 +2816,27 @@ function main() {
             if (sb != null || nb != null) return 1;
             return a.localeCompare(b);
         };
-        // All SNR runs: the row is labelled "SNR:" and the buttons carry the number.
+        // All SNR runs: the row is labelled "SNR = C/σ:" (the article's SNR, C = contrast_total / 2 the per-line
+        // contrast, as sim.presets defines SNR(x)) and the buttons carry the number.
         const allSnr = items.filter(Boolean).every((name) => snrOf(String(name)) != null);
-        document.getElementById('scan-noise-label').textContent = allSnr ? 'SNR:' : 'Noise:';
+        document.getElementById('scan-noise-label').textContent = allSnr ? 'SNR = C/σ:' : 'Noise:';
         const label = (name) => (allSnr ? String(snrOf(name)) : window.nvisionNoiseSnrLabel(name, contrast) || name);
         return renderButtonControl(control, items, previousValues, bySigma, label);
+    }
+
+    // Button text for numeric axis values: two significant figures (13.2857 -> "13"), more only where two values would
+    // read the same. The exact value stays the button's value and tooltip. Non-numeric values are shown as they are.
+    function shortAxisLabels(values) {
+        const nums = values.map((v) => Number(v));
+        if (nums.some((x) => !Number.isFinite(x))) return null;
+        for (let digits = 2; digits <= 6; digits += 1) {
+            const text = nums.map((x) => String(+x.toPrecision(digits)));
+            if (new Set(text).size === text.length) {
+                const byValue = new Map(values.map((v, i) => [String(v), text[i]]));
+                return (item) => byValue.get(String(item)) ?? String(item);
+            }
+        }
+        return null;
     }
 
     // Single-select button group. `sortFn` orders the buttons left-to-right. `labelFn(item)` (optional) gives the
@@ -7325,6 +7341,9 @@ function main() {
         const hViewRaw = params.get('view');
         const hView = ['article', 'stages', 'scaling', 'sanity', 'locators', 'accuracy', 'failed-runs'].includes(hViewRaw) ? 'across' : hViewRaw;
         const hBayesTab = params.get('bayesTab');
+        // A link names its data: it wins over the Data choice remembered from the last visit.
+        const hData = params.get('data');
+        if ((hData === 'sim' || hData === 'lab') && hData !== dataMode) setDataMode(hData);
 
         if (hGenerator) scanGenerator.dataset.value = hGenerator;
         if (hNoise) scanNoise.dataset.selectedValues = JSON.stringify([hNoise]);
@@ -7338,9 +7357,11 @@ function main() {
         findAndDisplayPlot();
         if (dataMode === 'lab' && !hView) showScanViewPanels('single');
 
-        if (hView) {
+        // Simulated data opens on Across cases (the article's claims) unless the address asks for another view.
+        const view = hView || (dataMode === 'sim' ? 'across' : null);
+        if (view) {
             const targetBtn = Array.from(document.querySelectorAll('#scan-view-mode button'))
-                .find((b) => b.dataset.value === hView);
+                .find((b) => b.dataset.value === view);
             if (targetBtn && targetBtn.style.display !== 'none' && !targetBtn.disabled) {
                 targetBtn.click();
             }

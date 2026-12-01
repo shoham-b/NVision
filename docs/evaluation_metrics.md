@@ -187,6 +187,30 @@ mostly reflects the target. What is tested is whether σ̂ is honest:
 * Panels: *True error vs claimed σ over the run* (This case), *Coverage at the end of the run vs window* and
   *Coverage by the posterior's own quantiles (PIT)* (Across cases).
 
+## The summary on Across cases
+
+Above the full figures, Across cases draws one small chart per claim, every one against W/Γ (log) with
+y = measured ÷ the article's prediction, so the reader checks the same thing on each: are the points on the line at 1?
+
+| Chart | Measured | ÷ | Must |
+|---|---|---|---|
+| Search | lowest MSE over n up to SBED's median detection (`/api/search-bounds`) | change-of-measure bound | stay ≥ 1 (red: forbidden) |
+| Converge | 1 / `rho_van_trees_max` (`/api/detection-aligned`) | van Trees restarted at detection | stay ≥ 1 |
+| SBED's q | `fitted_rate.rate` in % of the data limit (`/api/claims`) | — | about 50 % |
+| The sweep's q | the sweep's `fitted_rate.rate` | 8πΓ/(27W) | 1 |
+| Speedup | cost ratio at the most precise target both reach in half their runs (`/api/refine-rates`) | 1.07 q W/Γ, q SBED's own | 1 |
+| Calibration | share within 1 and 2 σ̂ (`coverage_z_final`, Wilson intervals) | — | 68 % and 95 % |
+
+The x of every chart is the study's window W/Γ (the grid value, the range `zeeman_shift` is drawn from). The sweep and
+speedup predictions are the server's (`theory.q_sweep_lorentzian`, `theory.speedup_lorentzian` of
+`/api/refine-rates`), which use the drive window the sweep covers, W plus the edge pad (`window_over_fwhm`, e.g. 6
+at W/Γ = 5).
+
+A point is open (and left out of the medians) when its number is not final: the late window is not linear, the
+claims are missing so q comes from `/api/refine-rates` without the linearity gate, or SBED has fewer runs than the
+sweep in that use case. The prediction of the speedup uses SBED's own q, so that chart tests the sweep side and
+Eq. speedup, not SBED's rate.
+
 ## Lab claims (Data: Lab)
 
 The lab runs are the lab's own MATLAB BayesianESR, not NVision's SBED, and the page labels them so. They go through

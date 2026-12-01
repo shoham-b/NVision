@@ -2,6 +2,12 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "ui-mockups",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "--no-sync", "python", "-m", "http.server", "18140", "--bind", "127.0.0.1"],
+      "port": 18140
+    },
+    {
       "name": "nvision-serve-18080",
       "runtimeExecutable": "uv",
       "runtimeArgs": [
