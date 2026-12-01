@@ -34,6 +34,7 @@ This system is written for agents that build or extend NVision UI. The UI is pla
 | Step one plot | `SliderWithArrows` | `.slider-with-arrows` |
 | A run-view plot | `PlotFrame` | `.plotly-json-plot` |
 | An analysis chart, single or paired | `ChartCard` | `.chart-card`, `.chart-pair`, `.view-panel` |
+| One small chart per claim, measured ÷ article | `ClaimSummary` | `.claims-summary`, `.summary-card`, `.health-chip` |
 | Headline numbers | `MetricsPanel` | `.sweep-metrics-panel` / `.scan-metrics-panel` |
 | Strategy × statistic summary | `EntityTable` | `.entity-group` |
 | A parameter matrix | `CorrelationTable` | `.correlation-table` |

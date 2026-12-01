@@ -1610,3 +1610,86 @@ a:focus-visible {
     font-size: 0.9em;
     color: var(--amber-800);
 }
+
+/* ClaimSummary (static/styles.css) */
+/* Under the figure: the caption sentence built from the data. */
+.chart-caption {
+    margin: 0.5em 10px 0.2em;
+    font-size: 0.9em;
+    line-height: 1.5;
+    color: var(--slate-700);
+}
+
+/* ── Across cases: data line, summary of the claims ── */
+.claims-health { margin: 0.6em 0 0.2em; line-height: 2; }
+.health-chip {
+    display: inline-block;
+    padding: 0 0.6em;
+    margin-right: 0.3em;
+    border-radius: 999px;
+    font-size: 0.8em;
+    line-height: 1.7;
+    background: var(--slate-100);
+    color: var(--slate-700);
+}
+.health-chip code { font-family: ui-monospace, "SF Mono", "Cascadia Code", monospace; }
+.health-chip-warn { background: var(--amber-50); color: var(--amber-800); border: 1px solid var(--amber-200); }
+
+.claims-part {
+    margin: 1.4em 0 0.3em;
+    font-size: 1.05em;
+    color: var(--slate-800);
+}
+.claims-legend { margin: 0 0 0.5em; font-size: 0.8em; color: var(--slate-600); }
+.claims-legend span { display: inline-block; margin-right: 0.9em; }
+.claims-legend i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 4px;
+    vertical-align: middle;
+}
+.claims-legend i.open { background: transparent; border: 1.5px solid var(--slate-500); box-sizing: border-box; }
+
+.claims-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 12px;
+}
+.summary-card {
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--slate-200);
+    border-radius: 8px;
+    padding: 10px 10px 6px;
+}
+.summary-card.is-link { cursor: pointer; }
+.summary-card.is-link:hover, .summary-card.is-link:focus-visible { border-color: var(--primary); outline: none; }
+.summary-card h4 { margin: 0 0 2px; font-size: 0.95em; color: var(--slate-800); }
+.summary-claim { margin: 0 0 4px; min-height: 2.8em; font-size: 0.8em; color: var(--slate-600); }
+.summary-plot { height: 210px; width: 100%; }
+.summary-foot {
+    margin: 4px 0 0;
+    padding-top: 5px;
+    border-top: 1px solid var(--slate-100);
+    font-size: 0.75em;
+    color: var(--slate-500);
+}
+.summary-foot .claim-value { font-family: ui-monospace, "SF Mono", "Cascadia Code", monospace; color: var(--slate-800); }
+.summary-stale {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    height: 100%;
+    padding: 1em;
+    box-sizing: border-box;
+    text-align: center;
+    font-size: 0.8em;
+    color: var(--amber-800);
+    background: var(--amber-50);
+    border: 1px dashed var(--amber-200);
+    border-radius: 6px;
+}
+.summary-stale b { margin-bottom: 0.3em; font-size: 1.05em; }
