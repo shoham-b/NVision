@@ -47,13 +47,18 @@ def test_top_level_help_loads_no_command_module():
 
 
 def test_a_command_loads_when_invoked():
-    from typer.testing import CliRunner
-
-    from nvision.__main__ import app as root
-
-    result = CliRunner().invoke(root, ["runs", "--help"])
-    assert result.exit_code == 0, result.output
-    assert "--resume-run" in result.output
+    """`nv runs --help` imports the module that registers `runs` (checked in a fresh process, unlike the stand-in)."""
+    code = (
+        "import sys\n"
+        "from typer.testing import CliRunner\n"
+        "from nvision.__main__ import app\n"
+        "assert 'nvision.cli.runs_cmd' not in sys.modules\n"
+        "result = CliRunner().invoke(app, ['runs', '--help'])\n"
+        "assert result.exit_code == 0, result.output\n"
+        "assert 'nvision.cli.runs_cmd' in sys.modules\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
 
 
 def test_unknown_command_is_an_error():
