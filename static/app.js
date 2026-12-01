@@ -14,7 +14,7 @@ function getHashParams() {
 
 function writeHashState(state) {
     const params = new URLSearchParams();
-    ['generator', 'noise', 'strategy', 'repeat', 'view', 'bayesTab', 'data', 'lab'].forEach((key) => {
+    ['generator', 'noise', 'strategy', 'repeat', 'view', 'bayesTab', 'data', 'lab', 'cases'].forEach((key) => {
         if (state[key]) params.set(key, state[key]);
     });
     const next = params.toString();
@@ -2312,6 +2312,7 @@ function main() {
             view: viewBtn ? viewBtn.dataset.value : null,
             data: dataMode,
             lab: dataMode === 'lab' ? (window.NVLab.current() || null) : null,
+            cases: dataMode === 'compare' ? window.NVCompare.serialize() : null,
             bayesTab: bayesBtn ? bayesBtn.dataset.tab : null,
         });
     }
@@ -2923,14 +2924,14 @@ function main() {
     // value must win over the family re-derived from the (not-yet-updated) previously
     // selected generator -- otherwise this same function's own re-render, triggered by
     // its onchange handler, would immediately revert the dropdown to the old family.
-    // "sim" or "lab" (the Data switch). Lab data has its own study and run pickers (static/lab-view.js); a lab
+    // "sim", "lab" or "compare" (the page switch). Lab data has its own study and run pickers (static/lab-view.js); a lab
     // recording run through SBED is drawn by the Single run view below.
     let dataMode = window.NVISION_DATA_MODE;   // resolved by bootstrap.js, which scoped the manifest to it
     const SIM_SELECTION_KEY = 'nvisionSimSelection';   // the simulated [generator, noise] while on lab data
 
     function updateScanSignalControls(forcedFamilyKey = null) {
-        // The pickers below are the simulated ones: on lab data they are hidden and the selection is the lab's.
-        if (dataMode === 'lab') return;
+        // The pickers below are the simulated ones: on Lab and Compare they are hidden.
+        if (dataMode !== 'sim') return;
         // window.NVISION_ALL_GENERATORS (set by bootstrap.js from the cheap /api/combos
         // index) covers every generator in the cache, even ones whose data isn't loaded
         // into `plots` yet — bootstrap.js only fetches the initially-selected generator's
@@ -6813,6 +6814,8 @@ function main() {
     // Lab data: lab-view.js draws the pickers and its own body; the Single run panels show only for a recording.
     function showLabPanels(mode) {
         const section = document.getElementById('scan-section');
+        section.classList.remove('data-compare');
+        document.getElementById('compare-view').style.display = 'none';
         section.classList.add('data-lab');
         document.body.classList.add('lab-mode');
         document.getElementById('article-view').style.display = 'none';
@@ -6830,22 +6833,75 @@ function main() {
         window.NVLab.show(mode, {
             showRun,
             showRecordingRun: (generator, noise) => { reloading = showRecordingRun(generator, noise) || reloading; },
-            changed: () => syncHashFromState(),
+            changed: () => { syncHashFromState(); updateCompareAdd(); },
         });
         if (!reloading) syncHashFromState();
     }
 
+    // Compare hides everything but the page switch and its own view (styles.css, .data-compare).
+    function showComparePanels() {
+        const section = document.getElementById('scan-section');
+        window.NVLab.leave();
+        section.classList.remove('data-lab', 'claims-mode');
+        section.classList.add('data-compare');
+        document.body.classList.add('lab-mode');
+        const view = document.getElementById('compare-view');
+        view.style.display = '';
+        window.NVCompare.render(view);
+        syncHashFromState();
+    }
+
+    // The "Add to compare" rows: on Simulated a method of the picked signal, on Lab the picked study window.
+    function updateCompareAdd() {
+        const addSim = document.getElementById('compare-add-sim');
+        const addLab = document.getElementById('compare-add-lab');
+        const view = document.querySelector('#scan-view-mode button.is-active').dataset.value;
+        addSim.style.display = dataMode === 'sim' && view !== 'across' ? '' : 'none';
+        addLab.style.display = dataMode === 'lab' && view !== 'across' ? '' : 'none';
+        for (const note of document.querySelectorAll('.compare-add .compare-note')) note.textContent = '';
+        if (dataMode === 'sim') {
+            const methods = [...new Set(scanPlots
+                .filter((p) => p.generator === controlValue(scanGenerator) && p.noise === getEffectiveScanNoise())
+                .map((p) => p.strategy))];
+            const select = addSim.querySelector('select');
+            const keep = methods.includes(select.value) ? select.value : (methods.includes('Bayesian-SBED') ? 'Bayesian-SBED' : methods[0]);
+            select.replaceChildren(...methods.map((m) => new Option(window.NVCompare.methodLabel(m), m, false, m === keep)));
+            addSim.querySelector('button').disabled = !methods.length;
+        } else if (dataMode === 'lab') {
+            const picked = window.NVLab.currentCase();
+            addLab.querySelector('button').hidden = !picked.case;
+            addLab.querySelector('.compare-note').textContent = picked.case ? '' : picked.why;
+        }
+    }
+    document.querySelector('#compare-add-sim button').onclick = () => {
+        document.querySelector('#compare-add-sim .compare-note').textContent = window.NVCompare.add({
+            kind: 'sim', generator: controlValue(scanGenerator), noise: getEffectiveScanNoise(),
+            strategy: document.querySelector('#compare-add-sim select').value,
+        });
+    };
+    document.querySelector('#compare-add-lab button').onclick = () => {
+        const picked = window.NVLab.currentCase();
+        document.querySelector('#compare-add-lab .compare-note').textContent = picked.case ? window.NVCompare.add(picked.case) : picked.why;
+    };
+    function markCompareCount() {
+        const n = window.NVCompare.count();
+        document.querySelector('#scan-data-mode button[data-value="compare"]').textContent = n ? `Compare (${n})` : 'Compare';
+    }
+    window.NVCompare.onChange(() => { markCompareCount(); if (dataMode === 'compare') syncHashFromState(); });
+    markCompareCount();
+
     function setDataMode(next) {
         if (next === dataMode) return;
         const mode = document.querySelector('#scan-view-mode button.is-active').dataset.value;
-        if (next === 'lab') {
+        if (dataMode === 'sim') {
             try { sessionStorage.setItem(SIM_SELECTION_KEY, JSON.stringify([controlValue(scanGenerator), getEffectiveScanNoise()])); } catch (e) { /* storage blocked: the default is picked on return */ }
         }
         dataMode = next;
         window.nvisionRememberDataMode(next);
         markDataButtons();
-        if (next === 'lab') { showScanViewPanels(mode); return; }
-        document.getElementById('scan-section').classList.remove('data-lab');
+        if (next !== 'sim') { showScanViewPanels(mode); return; }
+        document.getElementById('scan-section').classList.remove('data-lab', 'data-compare');
+        document.getElementById('compare-view').style.display = 'none';
         document.body.classList.remove('lab-mode');
         document.getElementById('lab-controls').style.display = 'none';
         document.getElementById('lab-view').style.display = 'none';
@@ -6855,7 +6911,7 @@ function main() {
         if (saved && (!saved[0] || isMatlabGenerator(saved[0]))) saved = null;
         // The address leaves lab data first: a picker below may reload the page, which reads it back.
         const params = getHashParams();
-        ['lab', 'repeat'].forEach((k) => params.delete(k));
+        ['lab', 'repeat', 'cases'].forEach((k) => params.delete(k));
         params.set('data', 'sim');
         params.set('view', mode);
         if (saved) { params.set('generator', saved[0]); params.set('noise', saved[1]); } else { params.delete('generator'); params.delete('noise'); }
@@ -6891,7 +6947,8 @@ function main() {
     });
 
     function showScanViewPanels(mode) {
-        if (dataMode === 'lab') { showLabPanels(mode); return; }
+        if (dataMode === 'compare') { showComparePanels(); updateCompareAdd(); return; }
+        if (dataMode === 'lab') { showLabPanels(mode); updateCompareAdd(); return; }
         const repeatView = document.getElementById('scan-repeat-view');
         const articleView = document.getElementById('article-view');
         const stoppingRow = document.getElementById('stopping-criteria-row');
@@ -6925,6 +6982,7 @@ function main() {
             }
         }
         syncHashFromState();
+        updateCompareAdd();
     }
 
     const scanViewMode = document.getElementById('scan-view-mode');
@@ -7334,9 +7392,10 @@ function main() {
 
         markDataButtons();
         if (dataMode === 'lab') window.NVLab.select(params.get('lab'));
+        if (dataMode === 'compare') window.NVCompare.fromAddress(params.get('cases'));
         updateAllScanControls();
         findAndDisplayPlot();
-        if (dataMode === 'lab' && !hView) showScanViewPanels('single');
+        if (!hView) { if (dataMode === 'sim') updateCompareAdd(); else showScanViewPanels('single'); }
 
         if (hView) {
             const targetBtn = Array.from(document.querySelectorAll('#scan-view-mode button'))
