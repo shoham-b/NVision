@@ -29,7 +29,7 @@ async function renderLabSync(bar) {
         return;
     }
     if (!state.sources.length) {
-        bar.innerHTML = '<p style="margin:0 0 0.8em; color:#475569; font-size:0.85em;">No lab source added yet: run <code>nv matlab &lt;Drive folder link&gt;</code> to add and sync it; run <code>nv matlab</code> again for later changes.</p>';
+        bar.innerHTML = '<p style="margin:0; color:#475569; font-size:0.85em;">No lab source added yet: run <code>nv matlab &lt;Drive folder link&gt;</code> to add and sync it; run <code>nv matlab</code> again for later changes.</p>';
         return;
     }
     const st = state.status;
@@ -48,8 +48,8 @@ async function renderLabSync(bar) {
         if (failed.length) line += `<ul style="margin:0.3em 0 0; color:#b91c1c;">${failed.map((f) => `<li style="font-family:ui-monospace,monospace;">${f}</li>`).join('')}</ul>`;
     }
     bar.innerHTML = `
-        <div style="display:flex; flex-wrap:wrap; gap:0.6em; align-items:baseline; margin:0 0 0.8em; color:#475569; font-size:0.85em;">
-            <span>Sources: <b style="font-family:ui-monospace,monospace;">${state.sources.join(', ')}</b> · ${line}</span>
+        <div style="display:flex; flex-wrap:wrap; gap:0.6em; align-items:baseline; color:#475569; font-size:0.85em;">
+            <span title="Sources: ${state.sources.join(', ')}">${line}</span>
             <button class="link-button" id="lab-sync-now" ${state.running ? 'disabled' : ''}>Sync now</button>
             <span id="lab-sync-done"></span>
         </div>`;
@@ -413,7 +413,7 @@ function renderLabRunSigma(pane, data, window_, file) {
 async function renderLabReplay(host, name, referenceMhz, file) {
     const api = (p) => `${window.NVISION_ASSET_PREFIX || ''}api/${p}`;
     host.innerHTML = `
-        <h2 style="margin:0.6em 0 0.3em; font-size:1.2em;">Run replay <span tabindex="0" class="help-icon-visible" title="One lab run, step by step. Press Play or drag the slider: the plots show the run as it was after that many measurements.">?</span></h2>
+        <h3 style="margin:0 0 0.2em; font-size:1em;">Run replay <span tabindex="0" class="help-icon-visible" title="One lab run, step by step. Press Play or drag the slider: the plots show the run as it was after that many measurements.">?</span></h3>
         <div class="sticky-selectors" style="top:0;">
             <div class="global-timeline-controls">
                 <button id="lab-replay-play" class="timeline-btn" type="button"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" style="display:inline-block; vertical-align:middle; margin-right:4px;"><path d="M8 5v14l11-7z"/></svg><span>Play</span></button>
@@ -817,18 +817,14 @@ async function renderLabSweeps(body, only = null, picked = null) {
         return wrap;
     }
 
-    const title = (text, help) => {
-        $('lab-title').innerHTML = `${esc(text)} <span tabindex="0" class="help-icon-visible" title="${esc(help)}">?</span>`;
-    };
+    // What the picked view shows, in the "?" panel beside the Study picker.
+    const viewHelp = (text) => { $('lab-view-help').textContent = text; };
 
+    let syncDrawn = false;
     function syncBar() {
-        let bar = $('lab-sync');
-        if (!bar) {
-            bar = document.createElement('div');
-            bar.id = 'lab-sync';
-            $('lab-body').before(bar);
-            renderLabSync(bar);
-        }
+        if (syncDrawn) return;
+        syncDrawn = true;
+        renderLabSync($('lab-sync'));
     }
 
     // Draws #lab-body once per `key`; `draw` gets the emptied body.
@@ -863,7 +859,6 @@ async function renderLabSweeps(body, only = null, picked = null) {
             $('lab-explain').textContent = 'Lab data is measured in the lab: the lab’s own Bayesian runs, or recorded sweeps run through our SBED.';
             $('lab-source').textContent = '';
             $('lab-pickers').innerHTML = '';
-            title('No lab studies yet', 'Lab studies are made by syncing a lab data source.');
             body('empty', (host) => {
                 host.innerHTML = `<p class="empty-state">No processed lab data in this results folder. Add a source with <code>nv matlab &lt;Drive folder link or local folder&gt;</code>, or run <code>nv matlab</code> to sync the sources already added (or press Sync now above), then reload this page.</p>`;
             });
@@ -903,10 +898,9 @@ async function renderLabSweeps(body, only = null, picked = null) {
         (v) => { sel.own[study.key] = { window: Number(v) }; again(); });
 
     async function showOwnClaims(study, view, again, mine) {
-        const heading = view === 'case'
-            ? ['This case — lab’s own runs', 'The repeated runs of one drive_freq window of the lab’s own MATLAB BayesianESR (not NVision SBED): its claimed σ over the run, against the spread of the runs and the article’s mean curve, and its calibration and detection-aligned numbers.']
-            : ['Across cases — lab’s own runs', 'Every drive_freq window of one folder of runs of the lab’s own MATLAB BayesianESR (not NVision SBED): the search cost against Eq. search-cost, the information per measurement after each run’s own detection against the sweep rate, and the claimed σ against the scatter of repeated runs.'];
-        title(...heading);
+        viewHelp(view === 'case'
+            ? 'The repeated runs of one drive_freq window of the lab’s own MATLAB BayesianESR (not NVision SBED): its claimed σ over the run, against the spread of the runs and the article’s mean curve, and its calibration and detection-aligned numbers.'
+            : 'Every drive_freq window of one folder of runs of the lab’s own MATLAB BayesianESR (not NVision SBED): the search cost against Eq. search-cost, the information per measurement after each run’s own detection against the sweep rate, and the claimed σ against the scatter of repeated runs.');
         let data;
         try {
             data = await labStudyData(study.name);
@@ -935,7 +929,7 @@ async function renderLabSweeps(body, only = null, picked = null) {
             await showOwnClaims(study, view, again, mine);
             return;
         }
-        title('Single run — lab’s own run', 'One run of the lab’s own MATLAB BayesianESR (not NVision SBED), replayed from its saved file.');
+        viewHelp('One run of the lab’s own MATLAB BayesianESR (not NVision SBED), replayed from its saved file.');
         if (!cache.has(`lab-run-index?name=${encodeURIComponent(study.name)}`)) {
             setPickers('loading', []);
             body(`loading|${study.key}`, (host) => { host.innerHTML = '<p class="empty-state">Listing the runs (reads every run file once, a few seconds)…</p>'; });
@@ -998,12 +992,12 @@ async function renderLabSweeps(body, only = null, picked = null) {
             ...(view === 'single' ? [segmented('Sweeps', sweeps, noise, (v) => { sel.rec[study.key] = { file, noise: v }; again(); })] : []),
         ]);
         if (view === 'across') {
-            title('Across cases — recordings through SBED', 'Every raw ESR recording of the folder run through SBED, its claimed σ checked against a fit of sweeps it never saw.');
+            viewHelp('Every raw ESR recording of the folder run through SBED, its claimed σ checked against a fit of sweeps it never saw.');
             body(`across|${study.key}|${file}`, (host) => renderLabSweeps(host, folder, file));
             return;
         }
         if (view === 'case') {
-            title('This case — one recording through SBED', 'How SBED’s claimed σ changes over the run of the picked recording, against fits of its sweeps.');
+            viewHelp('How SBED’s claimed σ changes over the run of the picked recording, against fits of its sweeps.');
             body(`case|${study.key}|${file}`, (host) => {
                 if (entry === null) host.innerHTML = '<p class="empty-state">No single runs are saved for these recordings: see Across cases.</p>';
                 else renderLabFileSigma(host, folder, file);
@@ -1011,7 +1005,7 @@ async function renderLabSweeps(body, only = null, picked = null) {
             return;
         }
         if (entry === null) {
-            title('Single run — recordings through SBED', 'One recording’s SBED run, replayed.');
+            viewHelp('One recording’s SBED run, replayed.');
             body(`norec|${study.key}`, (host) => { host.innerHTML = '<p class="empty-state">No single runs are saved for these recordings: see Across cases.</p>'; });
             return;
         }

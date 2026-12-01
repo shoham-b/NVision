@@ -150,6 +150,25 @@ function _nvisionForcedUnscoped() {
     }
 }
 
+// The last Data choice ("sim" or "lab"), kept across visits. Written by app.js when the user presses the Data switch.
+const NVISION_DATA_MODE_KEY = 'nvisionDataMode';
+window.nvisionRememberDataMode = function (mode) {
+    try { localStorage.setItem(NVISION_DATA_MODE_KEY, mode); } catch (e) { /* storage blocked: not remembered */ }
+};
+
+// Which data the page opens on: what the address says, else the last choice, else Lab when there is lab data.
+async function _nvisionDataMode(hasLabData) {
+    const params = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+    const asked = params.get('data');
+    if (asked === 'lab' || asked === 'sim') return asked;
+    const generator = params.get('generator');
+    if (generator) return generator.startsWith('MATLAB:') ? 'lab' : 'sim';
+    let stored = null;
+    try { stored = localStorage.getItem(NVISION_DATA_MODE_KEY); } catch (e) { /* storage blocked */ }
+    if (stored === 'lab' || stored === 'sim') return stored;
+    return (await hasLabData()) ? 'lab' : 'sim';
+}
+
 window.NVISION_BOOTSTRAP = (async () => {
     const prefix = window.NVISION_ASSET_PREFIX;
 
@@ -198,10 +217,18 @@ window.NVISION_BOOTSTRAP = (async () => {
         window.NVISION_ALL_GENERATORS = allGenerators;
         // Exposed for app.js so it doesn't need a second fetch of the same data.
         window.NVISION_GENERATOR_GRID_INFO = gridInfoByName;
+        window.NVISION_DATA_MODE = await _nvisionDataMode(async () => allGenerators.some((g) => g.startsWith('MATLAB:'))
+            || (await fetchJson('api/lab-studies').catch(() => [])).length > 0);
 
         let scopeGenerators = null; // null == unscoped (fallback when combos is empty/unknown)
         let fullGenerator = null; // the one generator that also gets its non-scan (bayesian_*) entries
-        if (allGenerators.length && !_nvisionForcedUnscoped()) {
+        if (allGenerators.length && !_nvisionForcedUnscoped() && window.NVISION_DATA_MODE === 'lab') {
+            // Lab pages read their own APIs; only a recording's Single run needs manifest entries, for its generator.
+            const hashGenerator = _nvisionHashGenerator();
+            fullGenerator = hashGenerator && hashGenerator.startsWith('MATLAB:') && allGenerators.includes(hashGenerator)
+                ? hashGenerator : null;
+            scopeGenerators = fullGenerator ? [fullGenerator] : [];
+        } else if (allGenerators.length && !_nvisionForcedUnscoped()) {
             const hashGenerator = _nvisionHashGenerator();
             // Default to the Lorentzian / Voigt study (not drive control, which sorts first by name).
             const isVoigt = (g) => {
@@ -225,7 +252,7 @@ window.NVISION_BOOTSTRAP = (async () => {
         const manifestPath = scopeGenerators
             ? `api/manifest?generators=${encodeURIComponent(scopeGenerators.join(','))}&full=${encodeURIComponent(fullGenerator)}`
             : 'api/manifest';
-        window.MANIFEST = await fetchJson(manifestPath);
+        window.MANIFEST = scopeGenerators && !scopeGenerators.length ? [] : await fetchJson(manifestPath);
         if (!Array.isArray(window.MANIFEST)) {
             throw new Error('Manifest fetch did not return an array');
         }
@@ -237,6 +264,9 @@ window.NVISION_BOOTSTRAP = (async () => {
         }
         window.MANIFEST = fetched;
     }
+
+    // A static export has no lab API: only an address or an earlier choice opens lab data there.
+    if (!window.NVISION_DATA_MODE) window.NVISION_DATA_MODE = await _nvisionDataMode(async () => false);
 
     // window.SETTINGS is inlined by report.py; use defaults if missing.
     if (!window.SETTINGS) {

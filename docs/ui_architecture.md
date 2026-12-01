@@ -162,8 +162,10 @@ Key sections inside `main()` (in order of appearance):
      `sanity`, `locators`, `accuracy`, `failed-runs`) open Across cases.
    * **Data: Simulated / Lab** (`#scan-data-mode`, above "Show:") picks the source; all three tabs work with both.
      Everything above describes Simulated. With Lab, `window.NVLab` (`static/lab-view.js`) draws `#lab-controls`
-     (Study, what the data is, its source folder, the run pickers); the selection is remembered apart from the
-     simulated one. Two kinds of study:
+     (Study and the run pickers; what the data is, what the view shows and the source folder open from its "?") and the
+     sync line `#lab-sync` beside the switches; the section heading and the Repeat and sweep-comparison rows are
+     hidden so the chart is on the first screen. The selection is remembered apart from the simulated one. Two kinds
+     of study:
      * **Lab's own Bayesian runs** (`/api/lab-studies`), a case being a drive_freq window: Single run = Window and Run
        (`/api/lab-run-index`), the run replay and the run's claimed σ; This case = that window's claimed σ curves and
        table rows (`renderLabCase`); Across cases = every window, the picked one ringed (`renderLabAcross`).
@@ -173,7 +175,10 @@ Key sections inside `main()` (in order of appearance):
        Across cases = z per file and the folder's held-out comparison table, the picked file marked
        (`renderLabSweeps`).
 
-     The URL hash carries `data=lab` and `lab=<study key>`. With no lab data, Lab says how to add or sync it.
+     The URL hash carries `data=sim` or `data=lab`, and `lab=<study key>`. `bootstrap.js` picks the data before
+     fetching the manifest: the address (`data=`, else a `generator=`), else the last press of the Data switch
+     (`localStorage` `nvisionDataMode`), else Lab when there is lab data. On Lab it fetches no manifest, except the
+     entries of a recording's generator named in the address. With no lab data, Lab says how to add or sync it.
 
    The studies **Search grid**, **Lab mirror (simulated)** and **Tracking** record the same `grid_*` metrics;
    `/api/generator-grid-info` adds `grid_study` and the last two studies' own axes

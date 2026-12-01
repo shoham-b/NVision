@@ -1932,6 +1932,22 @@ tr.is-picked-row > td { background: var(--amber-50); }
 #scan-section.data-lab .scan-controls-split,
 #scan-section.data-lab #failed-runs-section { display: none; }
 body.lab-mode .last-run, body.lab-mode .header-actions, body.lab-mode .tab-bar { display: none !important; }
+/* The lab chart belongs on the first screen: a smaller page title, no section heading, switches and pickers in rows. */
+#lab-sync { display: none; }
+body.lab-mode { margin-top: 0.75em; }
+body.lab-mode h1 { font-size: 1.25em; margin: 0 0 0.5em; padding-bottom: 0.25em; }
+#scan-section.data-lab { padding-top: 0.75em; }
+#scan-section.data-lab > h2 { display: none; }
+#scan-section.data-lab #scan-mode-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4em 2em; margin-bottom: 0.5em; }
+#scan-section.data-lab #scan-mode-row .scan-view-toggle { margin-bottom: 0 !important; }
+#scan-section.data-lab #lab-sync { display: block; margin-left: auto; }
+#scan-section.data-lab #lab-controls { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1.5em; padding: 0.25em 1em; margin-bottom: 0 !important; }
+/* A recording has one run per file, so there is no repeat to pick; the sweep comparison is a simulated-data control. */
+#scan-section.data-lab .repeat-row { display: none; }
+#scan-section.data-lab #scan-compare-sweep-row { display: none !important; }
+#lab-controls > #lab-about,#lab-controls > #lab-run-status { flex-basis: 100%; }
+#lab-controls #lab-pickers:empty { display: none; }
+#scan-section.data-lab ~ #lab-view, #scan-section.data-lab #lab-view { margin-top: 0.4em !important; border-top: none !important; padding-top: 0 !important; }
 
 /* ── Design-system tokens and components used by the article views (docs/design_system/tokens.css,
       components/bundle.css: ChartCard, EmptyState, Notice). Values copied verbatim; keep them in sync. ── */

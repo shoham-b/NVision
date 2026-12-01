@@ -22,6 +22,7 @@
 <div class="tab-bar" role="tablist"></div>
 <div aria-labelledby="tab-scan" class="section tab-panel" id="scan-section" role="tabpanel">
     <h2>Scan measurements <span tabindex="0" class="help-icon-visible" title="Individual scan showing measured points (colored by phase) and the inferred signal location.">?</span></h2>
+    <div id="scan-mode-row">
     <div class="scan-view-toggle" id="scan-data-toggle-container" style="margin-bottom: 0.5em;">
         <span class="control-label" style="margin-right: 0.5em;" id="scan-data-label">Data:</span>
         <div class="segmented-control" id="scan-data-mode" role="radiogroup" aria-labelledby="scan-data-label">
@@ -37,15 +38,21 @@
             <button type="button" role="radio" aria-checked="false" data-value="across" tabindex="-1" id="scan-view-across-btn">Across cases</button>
         </div>
     </div>
+    <div id="lab-sync"></div>
+    </div>
     <!-- Lab data: study and run pickers (static/lab-view.js, window.NVLab). -->
     <div id="lab-controls" class="panel panel-signal" style="display:none; margin-bottom:1em;">
         <div class="control-row" id="lab-study-row">
             <span class="control-label">Study:</span>
             <select aria-label="Lab study" class="control-select" id="lab-study"></select>
+            <span tabindex="0" role="button" class="help-icon-visible help-toggle" aria-expanded="false" aria-controls="lab-about" title="About this data and view">?</span>
         </div>
-        <p class="facet-fixed-note" id="lab-explain"></p>
-        <p class="facet-fixed-note" id="lab-source"></p>
         <div id="lab-pickers" class="control-row"></div>
+        <div id="lab-about" hidden>
+            <p class="facet-fixed-note" id="lab-explain"></p>
+            <p class="facet-fixed-note" id="lab-view-help"></p>
+            <p class="facet-fixed-note" id="lab-source"></p>
+        </div>
         <p id="lab-run-status" class="notice-amber" hidden></p>
     </div>
     <div class="scan-controls-split">
@@ -217,7 +224,6 @@
 
     <!-- ── Lab data: the body under #lab-controls (lab-view.js). ── -->
     <div id="lab-view" style="display:none; margin-top:1em; padding-top:1em; border-top:1px solid #eee;">
-        <h2 style="margin:0 0 0.4em;" id="lab-title"></h2>
         <div id="lab-body"></div>
     </div>
 
