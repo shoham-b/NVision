@@ -20,7 +20,15 @@ tab to see new repeats land. "Checking on a run" is therefore two separate quest
 along is it* (cheap, cache-only, no browser needed) and *does its output actually look right*
 (needs a real browser check, but no rebuild step first).
 
-## 1. How far along is it — `nv cache progress`
+## 1. How far along is it — `nv status`, then `nv cache progress`
+
+```bash
+uv run nv status          # the latest run: its group's combinations done / partial / missing, repeats, running?
+uv run nv status --json   # same, machine-readable
+```
+
+`nv status` measures the run against its whole run group (cached combinations count as done) and says whether the
+run's log is still being written and whether `nv serve` is up. For one row per combination use `nv cache progress`:
 
 ```bash
 uv run nv cache progress --repeats 50

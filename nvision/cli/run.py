@@ -880,50 +880,29 @@ def _combos_written_since(bridge: CacheBridge, since: str) -> set[tuple[str, str
 
 @app.command()
 def run(  # noqa: C901
-    out: Annotated[Path | None, typer.Option("--out", help="Output directory")] = Path(cli_defaults.DEFAULT_OUT)
-    if cli_defaults.DEFAULT_OUT
-    else None,
-    repeats: cli_options.RepeatsOption = cli_defaults.DEFAULT_REPEATS,
-    loc_timeout_s: cli_options.LocTimeoutOption = cli_defaults.DEFAULT_LOC_TIMEOUT_S,
-    no_cache: cli_options.NoCacheOption = False,
-    purge: cli_options.PurgeOption = False,
-    dry_run: cli_options.DryRunOption = False,
-    ignore_cache_strategy: Annotated[
+    run_group: Annotated[
         str | None,
         typer.Option(
-            "--ignore-cache-strategy",
-            help="Ignore cache for a specific strategy (e.g., 'NVCenter-SimpleSequential')",
+            "--run-group",
+            rich_help_panel="Select what to run",
+            help="Run group name to use for preset combinations (overrides the other filters; --filter-signal, "
+            "--filter-strategy, --snr and --signal-occupancy still narrow it). Without any selection the default "
+            "group runs.",
         ),
-    ] = None,
-    filter_category: Annotated[
-        str | None,
-        typer.Option("--filter-category", help="Filter by generator category (NVCenter, TwoPeak)."),
     ] = None,
     filter_strategy: Annotated[
         str | None,
         typer.Option(
             "--filter-strategy",
+            rich_help_panel="Select what to run",
             help="Filter by locator strategy (or substring match).",
-        ),
-    ] = None,
-    filter_generator: Annotated[
-        GeneratorName | None,
-        typer.Option(
-            "--filter-generator",
-            help="Restrict to one registered generator name (see GeneratorName).",
-        ),
-    ] = None,
-    filter_noise: Annotated[
-        NoiseName | None,
-        typer.Option(
-            "--filter-noise",
-            help="Restrict to one registered noise name (see NoiseName).",
         ),
     ] = None,
     filter_signal: Annotated[
         str | None,
         typer.Option(
             "--filter-signal",
+            rich_help_panel="Select what to run",
             help="Filter by signal type/variant substring in generator name (e.g., 'voigt', 'lorentzian').",
         ),
     ] = None,
@@ -931,6 +910,7 @@ def run(  # noqa: C901
         list[float] | None,
         typer.Option(
             "--snr",
+            rich_help_panel="Select what to run",
             help="Only the noise levels of this SNR (C / noise sigma, C = contrast_total / 2) in the run group. "
             "Repeat for "
             "several, e.g. --snr 10 --snr 20.",
@@ -940,108 +920,68 @@ def run(  # noqa: C901
         list[float] | None,
         typer.Option(
             "--signal-occupancy",
+            rich_help_panel="Select what to run",
             help="Only the signals whose dip group covers this share of the drive-frequency window, in the run "
             "group. Repeat for several, e.g. --signal-occupancy 0.2 --signal-occupancy 0.1.",
         ),
     ] = None,
-    run_group: Annotated[
+    filter_generator: Annotated[
+        GeneratorName | None,
+        typer.Option(
+            "--filter-generator",
+            rich_help_panel="Select what to run",
+            help="Restrict to one registered generator name (see GeneratorName).",
+        ),
+    ] = None,
+    filter_noise: Annotated[
+        NoiseName | None,
+        typer.Option(
+            "--filter-noise",
+            rich_help_panel="Select what to run",
+            help="Restrict to one registered noise name (see NoiseName).",
+        ),
+    ] = None,
+    filter_category: Annotated[
         str | None,
         typer.Option(
-            "--run-group",
-            help="Run group name to use for preset combinations (overrides the other filters; --filter-signal, "
-            "--filter-strategy, --snr and --signal-occupancy still narrow it). Without any selection the default "
-            "group runs.",
+            "--filter-category",
+            rich_help_panel="Select what to run",
+            help="Filter by generator category (NVCenter, TwoPeak).",
         ),
     ] = None,
     all_experiments: Annotated[
         bool,
-        typer.Option("--all", help="Run all experiments (disables default filtering)"),
-    ] = cli_defaults.DEFAULT_RUN_ALL,
-    log_level: Annotated[
-        str,
         typer.Option(
-            "--log-level",
-            help="Set the logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)",
-            case_sensitive=False,
+            "--all", rich_help_panel="Select what to run", help="Run all experiments (disables default filtering)"
         ),
-    ] = cli_defaults.DEFAULT_LOG_LEVEL,
-    no_progress: cli_options.NoProgressOption = False,
-    require_cache: Annotated[
-        bool,
-        typer.Option("--require-cache", help="Skip simulation if cache is missing"),
-    ] = False,
-    runners: cli_options.RunnersOption = cli_defaults.DEFAULT_RUNNERS,
-    open_browser: cli_options.OpenBrowserOption = cli_defaults.DEFAULT_OPEN_BROWSER,
-    logs_root: Annotated[
-        Path | None,
-        typer.Option("--logs-root", help="Custom logs directory (default: logs/ under out)"),
-    ] = Path(cli_defaults.DEFAULT_LOGS_ROOT) if cli_defaults.DEFAULT_LOGS_ROOT else None,
+    ] = cli_defaults.DEFAULT_RUN_ALL,
     single_run: Annotated[
         bool,
         typer.Option(
             "--single-run",
+            rich_help_panel="Select what to run",
             help="Run a single combination of generator, noise, and strategy (overrides other filters)",
         ),
     ] = False,
-    max_noise_std: Annotated[
-        float | None,
-        typer.Option(
-            "--max-noise-std",
-            help="Custom maximum Gaussian noise standard deviation level",
-        ),
-    ] = None,
-    noise_steps: Annotated[
-        int | None,
-        typer.Option(
-            "--noise-steps",
-            help="Number of standard deviation steps to split the Gaussian range into",
-        ),
-    ] = None,
-    width: Annotated[
-        float | None,
-        typer.Option(
-            "--width",
-            help="Fix the NV signal hwhm (HWHM, Hz) instead of randomizing it per repeat.",
-        ),
-    ] = None,
-    contrast: Annotated[
-        float | None,
-        typer.Option(
-            "--contrast",
-            help="Fix the NV signal contrast (contrast_total) instead of randomizing it per repeat.",
-        ),
-    ] = None,
-    sweep_param: Annotated[
-        str | None,
-        typer.Option(
-            "--sweep-param",
-            help="Sweep this parameter across the generator axis: 'width', 'contrast', or 'noise' (default).",
-        ),
-    ] = None,
-    sweep_min: Annotated[
-        float | None,
-        typer.Option("--sweep-min", help="Lower bound for --sweep-param (ignored for 'noise')."),
-    ] = None,
-    sweep_max: Annotated[
-        float | None,
-        typer.Option("--sweep-max", help="Upper bound for --sweep-param (ignored for 'noise')."),
-    ] = None,
-    sweep_steps: Annotated[
-        int | None,
-        typer.Option("--sweep-steps", help="Number of steps for --sweep-param (ignored for 'noise')."),
-    ] = None,
     combination_slugs: Annotated[
         list[str] | None,
         typer.Option(
             "--combination",
+            rich_help_panel="Select what to run",
             hidden=True,
             help="Explicit combination slug 'generator/noise/strategy'. Repeat for multiple.",
         ),
     ] = None,
+    repeats: cli_options.RepeatsOption = cli_defaults.DEFAULT_REPEATS,
+    loc_timeout_s: cli_options.LocTimeoutOption = cli_defaults.DEFAULT_LOC_TIMEOUT_S,
+    resume: cli_options.ResumeOption = False,
+    resume_since: cli_options.ResumeSinceOption = None,
+    resume_run: cli_options.ResumeRunOption = None,
     retry_failed: Annotated[
         bool,
         typer.Option(
             "--retry-failed",
+            rich_help_panel="Resume",
             help=(
                 "Only run combinations that failed with MemoryError in the most recent run log. "
                 "When combined with --run-group or a group shorthand, restricts to failures "
@@ -1049,13 +989,115 @@ def run(  # noqa: C901
             ),
         ),
     ] = False,
-    resume: cli_options.ResumeOption = False,
-    resume_since: cli_options.ResumeSinceOption = None,
-    resume_run: cli_options.ResumeRunOption = None,
+    no_cache: cli_options.NoCacheOption = False,
+    purge: cli_options.PurgeOption = False,
+    dry_run: cli_options.DryRunOption = False,
+    ignore_cache_strategy: Annotated[
+        str | None,
+        typer.Option(
+            "--ignore-cache-strategy",
+            rich_help_panel="Cache",
+            help="Ignore cache for a specific strategy (e.g., 'NVCenter-SimpleSequential')",
+        ),
+    ] = None,
+    require_cache: Annotated[
+        bool,
+        typer.Option("--require-cache", rich_help_panel="Cache", help="Skip simulation if cache is missing"),
+    ] = False,
+    out: Annotated[
+        Path | None, typer.Option("--out", rich_help_panel="Machine and output", help="Output directory")
+    ] = Path(cli_defaults.DEFAULT_OUT) if cli_defaults.DEFAULT_OUT else None,
+    logs_root: Annotated[
+        Path | None,
+        typer.Option(
+            "--logs-root", rich_help_panel="Machine and output", help="Custom logs directory (default: logs/ under out)"
+        ),
+    ] = Path(cli_defaults.DEFAULT_LOGS_ROOT) if cli_defaults.DEFAULT_LOGS_ROOT else None,
+    runners: cli_options.RunnersOption = cli_defaults.DEFAULT_RUNNERS,
+    open_browser: cli_options.OpenBrowserOption = cli_defaults.DEFAULT_OPEN_BROWSER,
+    no_progress: cli_options.NoProgressOption = False,
+    log_level: Annotated[
+        str,
+        typer.Option(
+            "--log-level",
+            rich_help_panel="Machine and output",
+            help="Set the logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)",
+            case_sensitive=False,
+        ),
+    ] = cli_defaults.DEFAULT_LOG_LEVEL,
     shard_index: cli_options.ShardIndexOption = None,
     shard_count: cli_options.ShardCountOption = None,
+    max_noise_std: Annotated[
+        float | None,
+        typer.Option(
+            "--max-noise-std",
+            rich_help_panel="Custom grid (without a run group)",
+            help="Custom maximum Gaussian noise standard deviation level",
+        ),
+    ] = None,
+    noise_steps: Annotated[
+        int | None,
+        typer.Option(
+            "--noise-steps",
+            rich_help_panel="Custom grid (without a run group)",
+            help="Number of standard deviation steps to split the Gaussian range into",
+        ),
+    ] = None,
+    width: Annotated[
+        float | None,
+        typer.Option(
+            "--width",
+            rich_help_panel="Custom grid (without a run group)",
+            help="Fix the NV signal hwhm (HWHM, Hz) instead of randomizing it per repeat.",
+        ),
+    ] = None,
+    contrast: Annotated[
+        float | None,
+        typer.Option(
+            "--contrast",
+            rich_help_panel="Custom grid (without a run group)",
+            help="Fix the NV signal contrast (contrast_total) instead of randomizing it per repeat.",
+        ),
+    ] = None,
+    sweep_param: Annotated[
+        str | None,
+        typer.Option(
+            "--sweep-param",
+            rich_help_panel="Custom grid (without a run group)",
+            help="Sweep this parameter across the generator axis: 'width', 'contrast', or 'noise' (default).",
+        ),
+    ] = None,
+    sweep_min: Annotated[
+        float | None,
+        typer.Option(
+            "--sweep-min",
+            rich_help_panel="Custom grid (without a run group)",
+            help="Lower bound for --sweep-param (ignored for 'noise').",
+        ),
+    ] = None,
+    sweep_max: Annotated[
+        float | None,
+        typer.Option(
+            "--sweep-max",
+            rich_help_panel="Custom grid (without a run group)",
+            help="Upper bound for --sweep-param (ignored for 'noise').",
+        ),
+    ] = None,
+    sweep_steps: Annotated[
+        int | None,
+        typer.Option(
+            "--sweep-steps",
+            rich_help_panel="Custom grid (without a run group)",
+            help="Number of steps for --sweep-param (ignored for 'noise').",
+        ),
+    ] = None,
 ) -> int:
-    """Typer-driven command-line interface entry point."""
+    """Run simulations: a run group or the filtered scenario grid, cached as they finish.
+
+    Pick what to run with --run-group (see `nv groups list`) and narrow it with the filters.
+    Every finished repeat is cached, so an interrupted run resumes with --resume.
+    `nv status` shows where a run stands; `nv serve` shows its results while it runs.
+    """
     console = Console()
 
     defaulted_category = False
