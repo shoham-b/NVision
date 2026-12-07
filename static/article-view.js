@@ -107,8 +107,8 @@
     const card = (id, title, help, height = 400) => `
         <div class="chart-card">
             <h3>${title} <span tabindex="0" class="help-icon-visible" title="${esc(help)}">?</span></h3>
-            <p class="chart-claim" id="${id}-claim"></p>
             <div id="${id}" style="height:${height}px; width:100%;"><p class="empty-state">Loading…</p></div>
+            <p class="chart-claim chart-caption" id="${id}-claim"></p>
         </div>`;
     // The picked use case among `items` (rows carrying generator and noise).
     const picked = (items) => items.filter((r) => state.uc && r.generator === state.uc[0] && r.noise === state.uc[1]);
@@ -119,6 +119,229 @@
     };
     const setClaim = (id, html) => { const el = document.getElementById(`${id}-claim`); if (el) el.innerHTML = html; };
     const val = (v) => `<span class="claim-value">${v}</span>`;
+
+    // ── Summary: one small chart per claim, every one measured ÷ the article against the window W/Γ ──
+    const SUMMARY_HELP = 'One small chart per claim of the article, all against the same axis, the window W/Γ (log). The y axis is the measured value divided by the article\'s prediction, so agreement is the dashed line at 1 (or the article\'s value), and for a bound the red region is forbidden. One point per use case, coloured by SNR = C/σ; Bayesian-SBED filled, open where the number is not final (the late window is not linear, the fit has no linearity gate, or SBED has fewer runs than the sweep). Click a chart to jump to its full figure below.';
+    const SNR_SLOTS = ['series-1', 'series-3', 'series-4', 'series-2', 'series-5', 'series-6', 'series-7'];
+    const snrColor = (noise) => token(SNR_SLOTS[Math.max(0, state.noises.indexOf(noise)) % SNR_SLOTS.length]);
+    const snrText = (noise) => { const s = snrOf(noise); return s == null ? noise : `SNR ${s}`; };
+
+    // SBED runs below the sweep's run count in a use case: compared on fewer runs (drawn open, left out of medians).
+    function repeatsOf(g, n, strategy) {
+        const c = state.combos.find((x) => x.generator === g && x.noise === n && x.strategy === strategy);
+        return c ? c.repeats : 0;
+    }
+    const isPartial = (g, n) => repeatsOf(g, n, SBED) < Math.max(...LOCATORS.map((s) => repeatsOf(g, n, s)));
+
+    // Reasons grouped and counted: "line_walk_step_phys missing: re-run (35)".
+    function reasons(list) {
+        const counts = new Map();
+        list.filter(Boolean).forEach((r) => counts.set(r, (counts.get(r) || 0) + 1));
+        return [...counts].map(([r, k]) => `${r} (${k})`).join('; ');
+    }
+
+    function drawHealth(claimRows) {
+        const el = document.getElementById('art-health');
+        const cells = state.gens.flatMap((g) => state.noises.map((n) => [g, n]))
+            .filter(([g, n]) => LOCATORS.some((s) => repeatsOf(g, n, s) > 0));
+        const combos = state.combos.filter((c) => state.gens.includes(c.generator) && LOCATORS.includes(c.strategy));
+        const runsOf = (s) => [...new Set(combos.filter((c) => c.strategy === s).map((c) => c.repeats))].sort((a, b) => b - a);
+        const locs = LOCATORS.filter((s) => runsOf(s).length).map((s) => `${label(s)} ${runsOf(s)[0]} runs`).join(' · ');
+        const prints = [...new Set(combos.map((c) => c.physics_fingerprint).filter(Boolean))];
+        const dates = combos.map((c) => (c.updated_at || '').slice(0, 10)).filter(Boolean).sort();
+        const chips = [
+            `<span class="health-chip">${state.gens.length} windows × ${state.noises.length} SNR = ${cells.length} use cases</span>`,
+            `<span class="health-chip">${esc(locs)} per use case, paired</span>`,
+            `<span class="health-chip">physics <code>${esc(prints.map((p) => p.slice(0, 8)).join(', ') || '?')}</code> · recorded ${esc(dates.length ? (dates[0] === dates.at(-1) ? dates[0] : `${dates[0]} to ${dates.at(-1)}`) : '?')}</span>`,
+        ];
+        const stale = claimRows.filter((r) => r.strategy === SBED && r.unavailable);
+        if (stale.length) chips.push(`<span class="health-chip health-chip-warn">${stale.length} of ${cells.length} use cases need a re-run for error over the run, converge and calibration. Why (use cases): ${esc(reasons(stale.map((r) => r.unavailable)))}</span>`);
+        const partial = cells.filter(([g, n]) => isPartial(g, n));
+        if (partial.length) {
+            const where = partial.map(([g, n]) => `${infoOf(g).x.label} ${spanOf(g)} · ${snrText(n)} (${repeatsOf(g, n, SBED)} runs)`).join('; ');
+            chips.push(`<span class="health-chip health-chip-warn">Partial: SBED has fewer runs than the sweep at ${esc(where)}. Open points, left out of medians.</span>`);
+        }
+        if (prints.length > 1) chips.push(`<span class="health-chip health-chip-warn">${prints.length} physics versions are pooled here: compare only runs of one version.</span>`);
+        el.innerHTML = chips.join(' ');
+    }
+
+    // spec: { id, target, title, claim, yTitle, yType, ref: {y, forbiddenBelow?}, yRange?, points: [{g, n, x, y, open, err?}], foot, empty }
+    function summaryCard(spec) {
+        const link = spec.target ? ` data-target="${spec.target}" tabindex="0" role="link" aria-label="${esc(spec.title)}: open the full figure"` : '';
+        return `<div class="summary-card${spec.target ? ' is-link' : ''}"${link}>
+            <h4>${esc(spec.title)}</h4><p class="summary-claim">${spec.claim}</p>
+            <div class="summary-plot" id="${spec.id}"></div>
+            <p class="summary-foot" id="${spec.id}-foot"></p></div>`;
+    }
+    function drawSummaryChart(spec) {
+        const div = document.getElementById(spec.id);
+        const foot = document.getElementById(`${spec.id}-foot`);
+        foot.innerHTML = spec.foot;
+        if (!spec.points.length) {
+            div.innerHTML = `<div class="summary-stale"><b>${esc(spec.emptyTitle || 'Needs a re-run')}</b>${esc(spec.empty || '')}</div>`;
+            return;
+        }
+        const xs = [...new Set(spec.points.map((p) => p.x))].sort((a, b) => a - b);
+        // Points of one window are spread a little by SNR so they do not hide each other.
+        const nudge = (p) => p.x * 1.05 ** (state.noises.indexOf(p.n) - (state.noises.length - 1) / 2);
+        const traces = state.noises.map((n) => {
+            const ps = spec.points.filter((p) => p.n === n);
+            const c = snrColor(n);
+            const t = {
+                x: ps.map(nudge), y: ps.map((p) => p.y), mode: 'markers', type: 'scatter', name: snrText(n),
+                marker: { size: 8, color: ps.map((p) => (p.open ? 'rgba(0,0,0,0)' : c)), line: { color: c, width: 1.5 } },
+                text: ps.map((p) => `${infoOf(p.g).x.label} ${spanOf(p.g)} · ${snrText(n)}${p.note ? ` · ${p.note}` : ''}`),
+                hovertemplate: `%{text}<br>${spec.yHover || 'y'} %{y:.3g}<extra></extra>`,
+            };
+            if (ps.some((p) => p.err)) {
+                t.error_y = { type: 'data', symmetric: false, array: ps.map((p) => (p.err ? p.err[1] - p.y : 0)), arrayminus: ps.map((p) => (p.err ? p.y - p.err[0] : 0)), thickness: 1, width: 0, color: c };
+            }
+            return t;
+        });
+        const shapes = (Array.isArray(spec.ref.y) ? spec.ref.y : [spec.ref.y]).map((y) => hline(y));
+        if (spec.ref.forbiddenBelow != null) {
+            shapes.unshift({ type: 'rect', xref: 'paper', x0: 0, x1: 1, yref: 'y', y0: spec.yType === 'log' ? 1e-9 : -1e9, y1: spec.ref.forbiddenBelow, fillcolor: token('red-50'), line: { width: 0 }, layer: 'below' });
+        }
+        const lay = {
+            template: 'plotly_white', showlegend: false, hovermode: 'closest', margin: { t: 6, b: 36, l: 52, r: 8 },
+            font: { size: 11 },
+            xaxis: { title: { text: 'window W/Γ (log)', standoff: 4 }, type: 'log', tickvals: xs, ticktext: xs.map((x, i) => (i > 0 && x / xs[i - 1] < 1.3 ? '' : String(+x.toPrecision(2)))), gridcolor: token('chart-grid') },
+            yaxis: { title: { text: spec.yTitle, standoff: 4 }, type: spec.yType, gridcolor: token('chart-grid'), range: spec.yRange, exponentformat: 'power' },
+            shapes,
+        };
+        div.innerHTML = '';
+        Plotly.newPlot(div, withRing(traces, picked(spec.points.map((p) => ({ ...p, generator: p.g, noise: p.n }))).map((p) => ({ x: nudge(p), y: p.y }))), lay, { responsive: true, displaylogo: false, displayModeBar: false });
+    }
+
+    // "median 0.54 (middle half 0.37–0.62) over 33 use cases": the median of the points that are final, with their spread.
+    function spread(points, f = (v) => v) {
+        const v = points.filter((p) => !p.open).map((p) => p.y).sort((a, b) => a - b);
+        if (!v.length) {
+            const why = reasons(points.map((p) => (p.note || '').split(' · ')[0] || 'SBED has fewer runs than the sweep'));
+            return `no median: all ${points.length} points are open (${esc(why)})`;
+        }
+        const at = (q) => v[Math.min(v.length - 1, Math.floor(q * (v.length - 1) + 0.5))];
+        return `median ${val(f(median(v)))} (middle half ${f(at(0.25))}–${f(at(0.75))}) over ${v.length} use case${v.length === 1 ? '' : 's'}`;
+    }
+
+    function drawSummary(claimRows, rateCases, boundCases, alignedRows) {
+        const root = document.getElementById('art-summary');
+        const cells = state.gens.flatMap((g) => state.noises.map((n) => [g, n])).filter(([g, n]) => repeatsOf(g, n, SBED) > 0);
+        const N = cells.length;
+        const claimOf = (g, n, s) => claimRows.find((r) => r.generator === g && r.noise === n && r.strategy === s);
+        const rateOf = (g, n) => rateCases.find((u) => u.generator === g && u.noise === n);
+        // Every chart's x is the study's window W/Γ (the grid value: the range zeeman_shift is drawn from, in FWHM).
+        // The predictions come from the server, which uses the drive window the sweep covers (W plus the edge pad).
+        const wOf = (g) => Number(spanOf(g));
+        // q of a locator: the gated fit of /api/claims when the claims exist, else the plain fit of /api/refine-rates (open, "no linearity gate").
+        const qOf = (g, n, s) => {
+            const c = claimOf(g, n, s);
+            if (c && !c.unavailable && c.fitted_rate && c.fitted_rate.rate != null) return { q: c.fitted_rate.rate, ci: c.fitted_rate.rate_ci, gated: c.fitted_rate.linear === true, note: c.fitted_rate.linear ? '' : 'late window not linear' };
+            const u = rateOf(g, n);
+            const f = u && u.locators && u.locators[s] && u.locators[s].fitted_rate;
+            return f && f.rate != null ? { q: f.rate, ci: null, gated: false, note: 'no linearity gate (claims need a re-run)' } : null;
+        };
+        const specs = [];
+
+        // Search: lowest measured MSE ÷ change-of-measure bound up to SBED's median detection; ≥ 1 for any strategy.
+        const search = [];
+        const searchWhy = [];
+        for (const [g, n] of cells) {
+            const u = boundCases.find((x) => x.generator === g && x.noise === n);
+            if (!u || u.error) { searchWhy.push(u ? u.error : null); continue; }
+            const loc = u.locators[SBED];
+            if (!loc) continue;
+            const det = loc.detection && loc.detection.median;
+            const r = u.n.map((k, i) => (k <= det && loc.mse[i] > 0 && u.curves.change_of_measure[i] > 0 ? loc.mse[i] / u.curves.change_of_measure[i] : null)).filter((v) => v != null);
+            if (r.length) search.push({ g, n, x: wOf(g), y: Math.min(...r), open: isPartial(g, n) });
+        }
+        const below = search.filter((p) => p.y < 1).length;
+        specs.push({ id: 'sum-search', target: 'art-searchcost', title: 'Search', yTitle: 'MSE ÷ bound, log', yType: 'log', yHover: 'MSE ÷ bound',
+            claim: 'No strategy beats the change-of-measure bound before detection: SBED\'s lowest MSE ÷ bound stays ≥ 1.',
+            ref: { y: 1, forbiddenBelow: 1 }, points: search,
+            foot: search.length ? `${search.length} of ${N} use cases · ${val(below)} below the bound · lowest over n up to SBED's median detection` : `0 of ${N} use cases`,
+            empty: reasons(searchWhy) || 'No search-bounds data.' });
+
+        // Converge: lowest measured MSE ÷ van Trees restarted at detection, 1 / max ρ; ≥ 1 by van Trees.
+        const conv = [];
+        const convWhy = [];
+        for (const [g, n] of cells) {
+            const a = alignedRows.find((r) => r.generator === g && r.noise === n && r.strategy === SBED);
+            if (!a) continue;
+            if (a.unavailable || !(a.rho_van_trees_max > 0)) { convWhy.push(a.unavailable || 'no ρ'); continue; }
+            const w = wOf(g);
+            if (w) conv.push({ g, n, x: w, y: 1 / a.rho_van_trees_max, open: isPartial(g, n), note: a.bound_violated ? 'violates the bound' : '' });
+        }
+        specs.push({ id: 'sum-converge', target: null, title: 'Converge', yTitle: 'MSE ÷ van Trees, log', yType: 'log', yHover: 'MSE ÷ bound',
+            claim: 'After its own detection a run stays above van Trees restarted with J_τ: the lowest MSE ÷ bound stays ≥ 1.',
+            ref: { y: 1, forbiddenBelow: 1 }, points: conv,
+            foot: (conv.length ? `${conv.length} of ${N} use cases · ${val(conv.filter((p) => p.y < 1).length)} below the bound` : `0 of ${N} use cases`) + ' · full figure under This case',
+            empty: reasons(convWhy) || 'No detection-aligned data.' });
+
+        // Refine: SBED's q as a share of the data limit; the article says about 50 %.
+        const qPts = [];
+        for (const [g, n] of cells) {
+            const q = qOf(g, n, SBED), w = wOf(g);
+            if (q && w) qPts.push({ g, n, x: w, y: 100 * q.q, err: q.ci ? q.ci.map((v) => 100 * v) : null, open: !q.gated || isPartial(g, n), note: q.note });
+        }
+        specs.push({ id: 'sum-q', target: 'art-q', title: 'Refine: SBED\'s rate q', yTitle: 'q, % of the data limit', yType: 'linear', yHover: 'q %', yRange: [0, 105],
+            claim: 'Late in a run SBED\'s precision grows at about 50 % of the data limit (q ≈ 0.5), at every window and SNR.',
+            ref: { y: [50] }, points: qPts, foot: qPts.length ? spread(qPts, (v) => `${Math.round(v)} %`) : `0 of ${N} use cases`, empty: 'No rate fit.' });
+
+        // Refine: the sweep's q ÷ 8πΓ/(27W).
+        const sw = [];
+        for (const [g, n] of cells) {
+            const q = qOf(g, n, SWEEP), u = rateOf(g, n);
+            const pred = u && u.theory ? u.theory.q_sweep_lorentzian : null;
+            if (q && pred) sw.push({ g, n, x: wOf(g), y: q.q / pred, err: q.ci ? q.ci.map((v) => v / pred) : null, open: !q.gated, note: `${q.note ? `${q.note} · ` : ''}predicted q ${pred.toFixed(3)} (drive window ${u.window_over_fwhm.toFixed(2)} Γ)` });
+        }
+        specs.push({ id: 'sum-sweep', target: 'art-q', title: 'Refine: the sweep\'s rate', yTitle: '÷ 8πΓ/(27W), log', yType: 'log', yHover: 'measured ÷ predicted',
+            claim: 'A sweep spreads its measurements over the window: its q is 8πΓ/(27W). Measured ÷ predicted = 1.',
+            ref: { y: 1 }, points: sw, foot: sw.length ? `${spread(sw, (v) => v.toFixed(2))}` : `0 of ${N} use cases`, empty: 'No sweep rate fit.' });
+
+        // Speedup: the measured cost ratio at the most precise target both reach ÷ 1.07 q W/Γ (q: SBED's own).
+        const sp = [];
+        for (const [g, n] of cells) {
+            const u = rateOf(g, n), q = qOf(g, n, SBED);
+            if (!u || !u.speedup || !q || !(q.q > 0)) continue;
+            const r = [...(u.speedup.ratio || [])].reverse().find((v) => v != null && Number.isFinite(v));
+            const per = u.theory && u.theory.speedup_lorentzian;   // 27/(8π) × drive window / Γ
+            if (r != null && per) sp.push({ g, n, x: wOf(g), y: r / (q.q * per), open: !q.gated || isPartial(g, n), note: `${q.note ? `${q.note} · ` : ''}measured ${r.toFixed(2)}× · predicted ${(q.q * per).toFixed(2)}× · best sweep ${u.speedup.best_sweep_fitted || '?'}` });
+        }
+        specs.push({ id: 'sum-speedup', target: 'art-speedup', title: 'Speedup over the sweep', yTitle: '÷ 1.07 q W/Γ, log', yType: 'log', yHover: 'measured ÷ predicted',
+            claim: 'At a precise target SBED is 1.07 q W/Γ times faster than the best sweep. Measured ÷ predicted = 1.',
+            ref: { y: 1 }, points: sp,
+            foot: sp.length ? `${spread(sp, (v) => v.toFixed(2))} · measured: cost ratio at the most precise target both reach in half their runs; prediction uses SBED's own q` : `0 of ${N} use cases`,
+            empty: 'No use case has SBED and a sweep with a cost curve.' });
+
+        // Calibration: share of runs within 1 and 2 claimed σ at the end (Wilson intervals); honest = 68 % and 95 %.
+        const cal = [];
+        const calWhy = [];
+        for (const [g, n] of cells) {
+            const c = claimOf(g, n, SBED);
+            if (!c) continue;
+            if (c.unavailable || !c.coverage_z_final) { calWhy.push(c.unavailable || 'no signed z series: re-run'); continue; }
+            const w = wOf(g);
+            for (const k of [1, 2]) {
+                const cz = c.coverage_z_final;
+                if (w && cz[`within_${k}`] != null) cal.push({ g, n, x: w, y: 100 * cz[`within_${k}`], err: cz[`within_${k}_ci`] ? cz[`within_${k}_ci`].map((v) => 100 * v) : null, open: isPartial(g, n), note: `within ${k} σ̂` });
+            }
+        }
+        specs.push({ id: 'sum-calib', target: 'art-coverage', title: 'Calibration', yTitle: '% of runs within k σ̂', yType: 'linear', yHover: '%', yRange: [0, 102],
+            claim: 'σ̂ is honest: 68 % of runs end within 1 σ̂ and 95 % within 2 σ̂ (below = overconfident).',
+            ref: { y: [68.3, 95.4] }, points: cal,
+            foot: cal.length ? `${cal.length / 2} of ${N} use cases · lower points: within 1 σ̂, upper: within 2 σ̂` : `0 of ${N} use cases`,
+            empty: reasons(calWhy) || 'No coverage data.' });
+
+        root.innerHTML = specs.map(summaryCard).join('');
+        specs.forEach(drawSummaryChart);
+        root.querySelectorAll('.summary-card.is-link').forEach((el) => {
+            const go = () => { const t = document.getElementById(el.dataset.target); if (t) t.closest('.chart-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+            el.addEventListener('click', go);
+            el.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+        });
+        document.getElementById('art-snr-legend').innerHTML = `SNR = C/σ: ${state.noises.map((n) => `<span><i style="background:${snrColor(n)}"></i>${esc(String(snrOf(n) ?? n))}</span>`).join('')}<span><i class="open"></i>open: not final</span>`;
+    }
 
     // ── Page state ──
     // uc: the picked [generator, noise]. caseKey / acrossLine / acrossKey: what each section currently shows.
@@ -158,6 +381,11 @@
         <div data-scope="across">
         <p id="art-progress" style="font-size:0.85em; color:var(--slate-600); margin:0;"></p>
         <div id="art-across-notice"></div>
+        <div id="art-health" class="claims-health"></div>
+        <h3 class="claims-part">Summary: measured ÷ article, by window <span tabindex="0" class="help-icon-visible" title="${esc(SUMMARY_HELP)}">?</span></h3>
+        <p id="art-snr-legend" class="claims-legend"></p>
+        <div id="art-summary" class="claims-summary"></div>
+        <h3 class="claims-part">Article figures</h3>
         <h3 class="group-label">Search + localize</h3>
         <div class="chart-pair">
             ${card('art-searchcost', 'Search cost vs window (also under Data: Lab)', 'One point per use case: the median step at which the runs detected the dip (the dip test), against Eq. search-cost, (8/π)(W/Γ)/(k SNR²) with k = 1 shot, Γ the FWHM and SNR = C/σ the article SNR of the use case. A lower bound for any strategy at low SNR. Data: Lab draws the same panel from the lab runs.')}
@@ -295,7 +523,12 @@
             document.getElementById('art-progress').textContent = (count < total ? `Loading every use case: ${count}/${total} requests…` : 'Every use case loaded.') + failed;
         };
         progress();
-        const redraw = () => { if (state.family === family && state.acrossLine === family) drawAcross(); };
+        // Redrawn once per burst of arrivals, not once per response.
+        let pending = null;
+        const redraw = () => {
+            clearTimeout(pending);
+            pending = setTimeout(() => { if (state.family === family && state.acrossLine === family) drawAcross(); }, 150);
+        };
         const track = (url) => fetchJson(url).catch((err) => { errors.push(err.message); }).then(() => { count += 1; progress(); redraw(); });
         gens.forEach((g) => { track(claimsUrl(g)); track(ratesUrl(g)); track(boundsUrl(g)); track(alignedUrl(g)); });
     }
@@ -320,6 +553,8 @@
         drawCoverage(claimRows);
         drawPit(claimRows);
         drawShared(claimRows, rateCases, boundCases, alignedRows);
+        drawHealth(claimRows);
+        drawSummary(claimRows, rateCases, boundCases, alignedRows);
         const note = document.getElementById('art-across-notice');
         const msgs = failures.flatMap((f) => (f.errors || []).map((e) => `${f.generator} ${f.noise}: ${e.message}`));
         note.innerHTML = msgs.length ? `<p class="notice-amber">Refine rates could not rebuild ${msgs.length} use case(s): ${esc(msgs.slice(0, 3).join('; '))}${msgs.length > 3 ? '…' : ''}</p>` : '';
@@ -455,7 +690,10 @@
         const qs = claimRows.filter((r) => r.strategy === SBED && r.fitted_rate && r.fitted_rate.linear).map((r) => r.fitted_rate.rate);
         const sweepRatio = claimRows.filter((r) => r.strategy === SWEEP && r.fitted_rate && r.fitted_rate.linear && r.window_phys && r.fwhm_phys)
             .map((r) => r.fitted_rate.rate / ((8 * Math.PI) / (27 * (r.window_phys / r.fwhm_phys))));
-        setClaim('art-q', `Article: SBED's q is about 0.5 at every window and SNR; the sweep follows 8πΓ/(27W). SBED q, median over ${qs.length} linear use cases: ${val(fmt(median(qs), 2))}; sweep q ÷ 8πΓ/(27W): ${val(fmt(median(sweepRatio), 2))}.`);
+        const why = claimRows.filter((r) => r.unavailable).map((r) => r.unavailable);
+        const sbedQ = qs.length ? `SBED's q is ${val(fmt(median(qs), 2))} (median over ${qs.length} use cases whose late window is linear)` : `No use case has a linear late window to read SBED's q from${why.length ? ` (${esc(why[0])})` : ''}`;
+        const sweepQ = sweepRatio.length ? `the sweep's q is ${val(fmt(median(sweepRatio), 2))} × 8πΓ/(27W)` : 'no sweep rate is final yet';
+        setClaim('art-q', `Article: SBED's q is about 0.5 at every window and SNR; the sweep follows 8πΓ/(27W). ${sbedQ}; ${sweepQ}.`);
     }
 
     function drawHist(u) {
@@ -509,7 +747,10 @@
             ...picked(precise.map((p) => ({ ...p.u, r: p.r }))).map((u) => ({ x: u.window_over_fwhm, y: u.r })),
         ]), lay);
         const ratio = meas.map((u) => { const q = qOf(u); return q ? u.speedup.speedup_fitted / ((27 / (8 * Math.PI)) * q * u.window_over_fwhm) : null; });
-        setClaim('art-speedup', `Article: at a precise target the speedup is about 1.07 q W/Γ. Measured ÷ predicted, median over ${meas.length} use cases: ${val(fmt(median(ratio), 2))}.`);
+        const ok = ratio.filter((v) => v != null);
+        setClaim('art-speedup', ok.length
+            ? `Article: at a precise target the speedup is about 1.07 q W/Γ. Measured R∞ ÷ predicted, median over ${ok.length} use cases: ${val(fmt(median(ok), 2))}.`
+            : 'Article: at a precise target the speedup is about 1.07 q W/Γ. The ratio needs SBED’s gated q from the claims, which these runs do not have yet (see the data line above); the open diamonds show the measured cost ratio.');
     }
 
     // ── Shared with Data: Lab (static/claim-panels.js): the sim adapter ──
@@ -518,6 +759,10 @@
     function drawShared(claimRows, rateCases, boundCases, alignedRows) {
         const P = window.NVClaimPanels;
         const xOf = (r) => (r.window_phys && r.fwhm_phys ? r.window_phys / r.fwhm_phys : null);
+        // A panel with nothing to draw says why, once every request is in (the claims rows carry the reason).
+        const stale = reasons(claimRows.filter((r) => r.unavailable).map((r) => r.unavailable));
+        const allIn = () => state.gens.every((g) => [claimsUrl(g), ratesUrl(g), boundsUrl(g), alignedUrl(g)].every((u) => done.has(u) || !memo.has(u)));
+        const emptyWhy = (id, what) => { if (allIn()) empty(document.getElementById(id), stale ? `Needs a re-run: ${stale}` : what); };
         const search = LOCATORS.map((name) => ({
             name: label(name), color: colorOf(name), symbol: symbolOf(name),
             points: claimRows.filter((r) => r.strategy === name).map((r) => {
@@ -528,7 +773,7 @@
         if (search.some((s) => s.points.length)) {
             const ratios = P.searchCostPanel(document.getElementById('art-searchcost'), search);
             setClaim('art-searchcost', `Eq. search-cost is a lower bound at low SNR. Median detection step ÷ Eq. search-cost over the use cases: ${val(fmt(median(ratios), 3))}.`);
-        }
+        } else emptyWhy('art-searchcost', 'No use case has a detection step and an SNR.');
         const rates = LOCATORS.map((name) => ({
             name: label(name), color: colorOf(name),
             points: alignedRows.filter((r) => r.strategy === name).map((r) => {
@@ -546,7 +791,7 @@
             P.ratesPanel(document.getElementById('art-rates'), rates);
             const q = rates[0].points.map((p) => p.claimedRate);
             setClaim('art-rates', `Claimed rate q̂ of SBED after detection, median over the use cases: ${val(fmt(median(q), 2))} (the lab reads the same number).`);
-        }
+        } else emptyWhy('art-rates', 'No use case has a claimed rate after detection.');
         const spread = LOCATORS.map((name) => ({
             name: label(name), color: colorOf(name), symbol: symbolOf(name),
             points: claimRows.filter((r) => r.strategy === name && r.rms_curve).map((r) => ({
@@ -556,7 +801,7 @@
         if (spread.some((s) => s.points.length)) {
             const ratios = P.calibrationPanel(document.getElementById('art-spread'), spread, 'rms true error at the end of the run');
             setClaim('art-spread', `rms true error ÷ rms claimed σ at the end, median over use cases and locators: ${val(fmt(median(ratios), 2))} (1 = honest).`);
-        }
+        } else emptyWhy('art-spread', 'No use case has an rms curve.');
         drawDetectors(alignedRows);
     }
 

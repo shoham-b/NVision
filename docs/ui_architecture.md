@@ -9,7 +9,7 @@ Its colours, type, spacing and component markup are documented as a design syste
 The UI shows the article's quantities under shorter labels; the full table is in the [glossary](glossary.md).
 
 * **σ in plots and tables** is the **claimed uncertainty** $\hat\sigma_N$ (weighted particle standard deviation), not a 68 % interval before the posterior is Gaussian. The Simulation page's calibration panels test whether it is honest (coverage); end-of-run accuracy is deliberately not a quality metric.
-* **SNR** on every axis and button is the code label `contrast_total / noise σ`, i.e. twice the article's $C/\sigma$ (`contrast_total` $= 2C$).
+* **SNR** on every axis and button is the article's $C/\sigma$, with $C$ = `contrast_total` / 2 the per-line contrast: a run named `SNR(x)` has σ = C/x (`sim.presets.sigma_for_contrast_snr`, since 2026-11-08). The SNR picker and the Across cases legend read "SNR = C/σ".
 * **Regimes** are search + localize, converge and refine, as in the article. **Detection** (`detection_step`, the dip test at `NVISION_DIP_P_FA`) ends search + localize; the Run view's timeline marks it.
 * **I_max** is the stored `i_max`. Van Trees is drawn only from each run's own detection, with J_τ (`docs/evaluation_metrics.md`).
 
@@ -157,10 +157,20 @@ Key sections inside `main()` (in order of appearance):
      (`NVArticleView.render(root, [generator, noise], scope)`) with the claim panels grouped by regime. This case holds
      the panels of the picked use case. Across cases holds those over every window (or tracking prior) and SNR of the
      picked study, with its other parameters (such as Linewidth) fixed to the picked ones, and rings the picked use
-     case. A signal outside the three claim studies shows a notice. Only the shown tab fetches: `/api/claims`,
+     case. Across cases opens with a data line (use cases, runs per locator, physics fingerprint, dates, and which use
+     cases are stale or partial, once for the page instead of on every card) and a **summary**: one small chart per
+     claim (search, converge, SBED's q, the sweep's q, speedup, calibration), all against W/Γ on a log axis, with
+     y = measured ÷ the article's prediction, so agreement is the dashed line; for a bound the red region is
+     forbidden. Points are coloured by SNR and open where the number is not final (late window not linear, a q
+     without the linearity gate, or SBED with fewer runs than the sweep); open points stay out of the medians. Each
+     chart's footer says how many use cases it uses and why the others are missing, and a click scrolls to its full
+     figure. The full figures follow, each with its caption sentence under the chart. A signal outside the three
+     claim studies shows a notice. Only the shown tab fetches: `/api/claims`,
      `/api/search-bounds`, `/api/detection-aligned` and `/api/refine-rates`, through one queue, kept for the session.
      What each panel tests is in `docs/evaluation_metrics.md`. Old URL hashes (`view=article`, `stages`, `scaling`,
-     `sanity`, `locators`, `accuracy`, `failed-runs`) open Across cases.
+     `sanity`, `locators`, `accuracy`, `failed-runs`) open Across cases, and so does a Simulated page whose address
+     names no view: it is the landing view. A `data=` in the address wins over the Data choice remembered from the
+     last visit, also when only the hash changes.
    * **Simulated / Lab / Compare** (`#scan-data-mode`, above "Show:") picks the page; the three tabs work on Simulated
      and Lab. **Compare** overlays up to five cases added with **Add to compare** (on Single run and This case: a
      simulated signal with one locator, or a window of the lab's own runs; raw recordings cannot be added yet). Its one
